@@ -14,7 +14,10 @@ import { getSession } from "../../../../lib/auth";
 import { getDb } from "../../../../lib/db";
 import { teachers } from "../../../../lib/db/schema";
 import { dbUnavailableResponse } from "../../../../lib/teacher-guard";
-import { callGemini } from "../../../../lib/gemini";
+import {
+  callGemini,
+  type GeminiImageInput,
+} from "../../../../lib/gemini";
 import { PROMPT_EXTRACT_IMAGE, PROMPT_EXTRACT_PDF } from "../../../../lib/ai-prompts";
 import {
   MAX_TEXT_CHARS,
@@ -26,6 +29,91 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 const MAX_FILE_SIZE = 20 * 1024 * 1024; // 20MB
+
+// --- Giữ kết nối trong lúc chờ Gemini (sửa lỗi "Failed to fetch") ---
+// Gemini đọc 1 file PDF nhiều trang thường mất 30–60 giây mà trong suốt
+// thời gian đó máy chủ không gửi gì về; mạng trường/proxy thấy kết nối
+// "im lặng" quá lâu thì tự cắt, trình duyệt chỉ báo "Failed to fetch"
+// (không có mã HTTP, không phải lỗi key/model/timeout Vercel 300 giây).
+// Hàm này trả về một luồng NDJSON: cứ 10 giây gửi 1 dòng tiến độ
+// {"type":"progress",...} để kết nối luôn có dữ liệu, cuối cùng gửi
+// {"type":"done", text, truncated, sourceType} hoặc {"type":"error", error}.
+// Client (components/SourceUpload.tsx) đọc luồng này thay cho res.json().
+function streamGeminiExtract(input: {
+  apiKey: string;
+  prompt: string;
+  images: GeminiImageInput[];
+  model?: string;
+}, sourceType: string): Response {
+  const encoder = new TextEncoder();
+  let seconds = 0;
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const stream = new ReadableStream<Uint8Array>({
+    cancel() {
+      if (timer) clearInterval(timer);
+    },
+    async start(controller) {
+      const send = (obj: unknown) => {
+        controller.enqueue(
+          encoder.encode(`${JSON.stringify(obj)}\n`)
+        );
+      };
+      send({
+        type: "progress",
+        seconds: 0,
+        message: "Đã gửi file cho Gemini, đang chờ AI đọc đề…",
+      });
+      timer = setInterval(() => {
+        seconds += 10;
+        try {
+          send({
+            type: "progress",
+            seconds,
+            message: `Gemini vẫn đang đọc đề… (đã chờ ${seconds} giây — vẫn đang chạy, thầy đừng bấm lại)`,
+          });
+        } catch {
+          // Luồng đã đóng thì thôi.
+        }
+      }, 10_000);
+      try {
+        const text = await callGemini(input);
+        clearInterval(timer);
+        const truncated = text.length > MAX_TEXT_CHARS;
+        send({
+          type: "done",
+          text: truncated ? text.slice(0, MAX_TEXT_CHARS) : text,
+          truncated,
+          sourceType,
+        });
+      } catch (err) {
+        clearInterval(timer);
+        try {
+          send({
+            type: "error",
+            error:
+              err instanceof Error ? err.message : "Lỗi khi gọi Gemini.",
+          });
+        } catch {
+          // Luồng đã đóng (thầy đóng trang giữa chừng) thì thôi.
+        }
+      } finally {
+        try {
+          controller.close();
+        } catch {
+          // Đã đóng rồi thì thôi.
+        }
+      }
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "application/x-ndjson; charset=utf-8",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    },
+  });
+}
 
 export async function POST(req: Request) {
   const session = await getSession();
@@ -108,32 +196,20 @@ export async function POST(req: Request) {
       return dbUnavailableResponse(err);
     }
     if (keys.length > 0) {
-      let text: string;
-      try {
-        const buf = Buffer.from(await file.arrayBuffer());
-        text = await callGemini({
+      const buf = Buffer.from(await file.arrayBuffer());
+      // Trả luồng tiến độ thay cho JSON chờ sẵn: giữ kết nối sống trong
+      // lúc Gemini đọc PDF (xem streamGeminiExtract ở trên).
+      return streamGeminiExtract(
+        {
           apiKey: keys[0],
           prompt: PROMPT_EXTRACT_PDF,
           images: [
             { mimeType: "application/pdf", base64: buf.toString("base64") },
           ],
           model,
-        });
-      } catch (err) {
-        return NextResponse.json(
-          {
-            error:
-              err instanceof Error ? err.message : "Lỗi khi gọi Gemini.",
-          },
-          { status: 502 }
-        );
-      }
-      const truncated = text.length > MAX_TEXT_CHARS;
-      return NextResponse.json({
-        text: truncated ? text.slice(0, MAX_TEXT_CHARS) : text,
-        truncated,
-        sourceType: "pdf",
-      });
+        },
+        "pdf"
+      );
     }
     // Không có key: dùng pdf-parse như trước.
   }
@@ -183,29 +259,16 @@ export async function POST(req: Request) {
         { status: 400 }
       );
     }
-    let text: string;
-    try {
-      text = await callGemini({
+    // Trả luồng tiến độ thay cho JSON chờ sẵn (cùng lý do như nhánh PDF).
+    return streamGeminiExtract(
+      {
         apiKey: keys[0],
         prompt: PROMPT_EXTRACT_IMAGE,
         images: [{ mimeType: content.mimeType, base64: content.base64 }],
         model,
-      });
-    } catch (err) {
-      return NextResponse.json(
-        {
-          error:
-            err instanceof Error ? err.message : "Lỗi khi gọi Gemini.",
-        },
-        { status: 502 }
-      );
-    }
-    const truncated = text.length > MAX_TEXT_CHARS;
-    return NextResponse.json({
-      text: truncated ? text.slice(0, MAX_TEXT_CHARS) : text,
-      truncated,
-      sourceType: "image",
-    });
+      },
+      "image"
+    );
   }
 
   // --- File text (docx/pdf/txt/md/csv): không cần key. ---
