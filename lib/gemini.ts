@@ -69,24 +69,35 @@ export async function callGemini({
   }
 
   let res: Response;
-  try {
-    res = await fetch(geminiUrl(useModel), {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
-      body: JSON.stringify({
-        contents: [{ parts }],
-        generationConfig: { temperature: 0.4, maxOutputTokens: 16384 },
-      }),
-    });
-  } catch (err) {
-    throw new Error(
-      `Không kết nối được tới Gemini: ${
-        err instanceof Error ? err.message : "lỗi mạng"
-      }`
-    );
+  async function doFetch(): Promise<Response> {
+    try {
+      return await fetch(geminiUrl(useModel), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        body: JSON.stringify({
+          contents: [{ parts }],
+          generationConfig: { temperature: 0.4, maxOutputTokens: 16384 },
+        }),
+      });
+    } catch (err) {
+      throw new Error(
+        `Không kết nối được tới Gemini: ${
+          err instanceof Error ? err.message : "lỗi mạng"
+        }`
+      );
+    }
+  }
+
+  res = await doFetch();
+  if (res.status === 503) {
+    // Model quá tải tạm thời (503): chờ 15 giây rồi thử lại 1 lần.
+    // Nhiều cơn quá tải chỉ kéo dài vài chục giây nên lần thử lại
+    // thường thành công mà giáo viên không phải bấm lại.
+    await new Promise((resolve) => setTimeout(resolve, 15000));
+    res = await doFetch();
   }
 
   if (!res.ok) {
@@ -104,6 +115,11 @@ export async function callGemini({
     if (res.status === 429) {
       throw new Error(
         "Gemini đã hết quota (429). Thử lại sau ít phút hoặc dùng API Key khác."
+      );
+    }
+    if (res.status === 503) {
+      throw new Error(
+        `Model Gemini "${useModel}" đang quá tải tạm thời (503). Chờ ít phút rồi bấm thử lại, hoặc đổi sang model khác (ví dụ gemini-3.5-flash) trong mục Model AI.`
       );
     }
     let detail = "";
