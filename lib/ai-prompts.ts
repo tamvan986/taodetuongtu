@@ -187,6 +187,21 @@ Quy tắc:
 - Chỉ trả về văn bản đề đã chép, không thêm giải thích, không thêm câu hỏi không có trong ảnh. Nếu chỗ nào trong ảnh mờ không đọc được thì ghi "[không đọc được]" tại đúng chỗ đó thay vì đoán.`;
 
 /**
+ * (3b) Bóc tách đề từ file PDF: gửi thẳng file PDF cho Gemini đọc (Gemini
+ * đọc được công thức Toán trong PDF, kể cả phân số, căn, mũ, tích phân).
+ * Dùng khi giáo viên đã nhập Gemini key; không có key thì route sẽ dùng
+ * pdf-parse (chỉ đọc được chữ thường, công thức sẽ bị mất).
+ */
+export const PROMPT_EXTRACT_PDF = `Bạn là trợ lý soạn đề thi cho giáo viên Việt Nam. Nhiệm vụ: đọc kỹ file PDF đề thi đính kèm (đọc hết từng trang, theo đúng thứ tự) và chép lại TOÀN BỘ nội dung đề thành văn bản thuần (text).
+
+Quy tắc:
+- Chép nguyên văn từng câu hỏi, giữ nguyên số thứ tự câu, giữ cấu trúc các phần (Phần I — Trắc nghiệm, Phần II — Đúng/Sai, Phần III — Trả lời ngắn, Phần IV — Tự luận) nếu đề có ghi.
+- Mọi công thức Toán viết dạng LaTeX trong $...$ (ví dụ $x^2+1$, $\\frac{a}{b}$).
+- Giữ nguyên các đáp án A/B/C/D của câu trắc nghiệm và các ý a)/b)/c)/d) của câu Đúng/Sai.
+- Bỏ qua phần hướng dẫn chung, tiêu đề trường/lớp, họ tên học sinh... chỉ chép câu hỏi và đáp án.
+- Chỉ trả về văn bản đề đã chép, không thêm giải thích, không thêm câu hỏi không có trong đề. Nếu chỗ nào mờ không đọc được thì ghi "[không đọc được]" tại đúng chỗ đó thay vì đoán.`;
+
+/**
  * (4) Tinh chỉnh đề: nhận parts hiện tại + yêu cầu của giáo viên, trả parts
  * mới dạng JSON {parts}. Giữ nguyên số câu và cấu trúc, trừ khi yêu cầu
  * nói rõ thay đổi số câu / thêm / bớt câu.
