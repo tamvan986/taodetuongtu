@@ -3,7 +3,11 @@
 import { useRef, useState } from "react";
 
 const ACCEPT = ".docx,.pdf,.jpg,.jpeg,.png,.webp,.bmp";
-const MAX_FILE_MB = 20; // khớp MAX_FILE_SIZE của POST /api/ai/extract
+// Vercel chặn mọi request body vượt 4,5 MB (413 FUNCTION_PAYLOAD_TOO_LARGE)
+// ngay ở tầng nền tảng, trước khi code của route chạy — nên giới hạn
+// phía client phải là 4 MB (chừa hao cho multipart overhead), không phải
+// 20 MB như trước. File lớn hơn thì báo rõ, thay vì lỗi chung chung.
+const MAX_FILE_MB = 4; // khớp giới hạn nền tảng Vercel (4,5 MB), không phải MAX_FILE_SIZE của route
 
 interface SourceUploadProps {
   /** Văn bản đề gốc (state nằm ở trang cha). */
@@ -53,7 +57,7 @@ export default function SourceUpload({
     const tooBig = incoming.filter((f) => f.size > MAX_FILE_MB * 1024 * 1024);
     if (tooBig.length > 0) {
       setError(
-        `File "${tooBig[0].name}" quá lớn (tối đa ${MAX_FILE_MB}MB mỗi file).`
+        `File "${tooBig[0].name}" quá lớn (${(tooBig[0].size / 1024 / 1024).toFixed(1)} MB). Vercel chỉ cho gửi tối đa 4 MB mỗi lần — thầy chia nhỏ file, lưu thành PDF nhẹ hơn, hoặc bấm "Nhập văn bản" để dán nội dung đề vào.`
       );
       return;
     }
