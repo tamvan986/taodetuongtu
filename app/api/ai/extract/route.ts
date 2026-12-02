@@ -1,7 +1,9 @@
 // POST /api/ai/extract — trích text đề gốc từ file upload hoặc text dán sẵn.
-// - Multipart (form field `file`): .docx/.pdf/.txt/.md/.csv -> text trực tiếp
-//   (KHÔNG cần Gemini key); ảnh (JPG/PNG/WebP/BMP) -> đọc bằng Gemini vision
-//   (BẮT BUỘC có key, thiếu key trả 400 rõ ràng).
+// - Multipart (form field `file`): .docx/.txt/.md/.csv -> text trực tiếp
+//   (KHÔNG cần Gemini key); PDF -> gửi thẳng cho Gemini đọc nếu giáo viên
+//   đã nhập key (đọc được công thức Toán), chưa có key thì dùng pdf-parse;
+//   ảnh (JPG/PNG/WebP/BMP) -> đọc bằng Gemini vision (BẮT BUỘC có key,
+//   thiếu key trả 400 rõ ràng).
 // - JSON body {text}: trả lại text đã cắt ở 150.000 ký tự.
 // Trả {text, truncated, sourceType}. Không lưu file lên server.
 // Lỗi Gemini -> 502; DB chưa cấu hình (khi cần key cho ảnh) -> 503.
@@ -13,7 +15,7 @@ import { getDb } from "../../../../lib/db";
 import { teachers } from "../../../../lib/db/schema";
 import { dbUnavailableResponse } from "../../../../lib/teacher-guard";
 import { callGemini } from "../../../../lib/gemini";
-import { PROMPT_EXTRACT_IMAGE } from "../../../../lib/ai-prompts";
+import { PROMPT_EXTRACT_IMAGE, PROMPT_EXTRACT_PDF } from "../../../../lib/ai-prompts";
 import {
   MAX_TEXT_CHARS,
   extractTextFromFile,
@@ -80,6 +82,62 @@ export async function POST(req: Request) {
     );
   }
 
+  const ext = getFileExt(file.name);
+
+  // --- PDF: nếu giáo viên đã nhập Gemini key thì gửi thẳng file PDF cho
+  // Gemini đọc (Gemini đọc được công thức Toán trong PDF). Không có key thì
+  // rơi xuống nhánh pdf-parse bên dưới (chỉ đọc được chữ thường).
+  if (ext === "pdf") {
+    let keys: string[] = [];
+    let model: string | undefined;
+    try {
+      const db = getDb();
+      const rows = await db
+        .select({
+          geminiKeys: teachers.geminiKeys,
+          geminiModel: teachers.geminiModel,
+        })
+        .from(teachers)
+        .where(eq(teachers.id, session.id))
+        .limit(1);
+      keys = (rows[0]?.geminiKeys ?? []).filter(
+        (k): k is string => typeof k === "string" && Boolean(k.trim())
+      );
+      model = rows[0]?.geminiModel ?? undefined;
+    } catch (err) {
+      return dbUnavailableResponse(err);
+    }
+    if (keys.length > 0) {
+      let text: string;
+      try {
+        const buf = Buffer.from(await file.arrayBuffer());
+        text = await callGemini({
+          apiKey: keys[0],
+          prompt: PROMPT_EXTRACT_PDF,
+          images: [
+            { mimeType: "application/pdf", base64: buf.toString("base64") },
+          ],
+          model,
+        });
+      } catch (err) {
+        return NextResponse.json(
+          {
+            error:
+              err instanceof Error ? err.message : "Lỗi khi gọi Gemini.",
+          },
+          { status: 502 }
+        );
+      }
+      const truncated = text.length > MAX_TEXT_CHARS;
+      return NextResponse.json({
+        text: truncated ? text.slice(0, MAX_TEXT_CHARS) : text,
+        truncated,
+        sourceType: "pdf",
+      });
+    }
+    // Không có key: dùng pdf-parse như trước.
+  }
+
   let content;
   try {
     content = await extractTextFromFile(file);
@@ -94,8 +152,6 @@ export async function POST(req: Request) {
       { status: 400 }
     );
   }
-
-  const ext = getFileExt(file.name);
 
   // --- Ảnh: bắt buộc có Gemini key để đọc bằng vision. ---
   if (content.isImage) {
