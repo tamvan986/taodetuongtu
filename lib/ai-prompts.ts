@@ -48,13 +48,19 @@ function similarityText(s: GenConfig["similarity"]): string {
 }
 
 function tikzText(t: GenConfig["tikz"]): string {
+  // Quy tắc chung cho cả "force" và "auto": câu nào nhắc tới hình thì
+  // BẮT BUỘC phải kèm mã TikZ vẽ hình đó — không được viết "như hình
+  // bên dưới" rồi để trống. Lỗi thực tế: câu Đúng/Sai về hàm bậc ba nhắc
+  // "có đồ thị như hình bên dưới" nhưng AI không kèm mã vẽ nào cả.
+  const figureRule =
+    "QUY TẮC HÌNH VẼ — BẮT BUỘC: Bất cứ câu hỏi nào nhắc tới hình, đồ thị hay bảng (\"như hình bên dưới\", \"có đồ thị\", \"hình vẽ\", \"bảng biến thiên\", \"hình bên\", \"đồ thị (C)\") đều PHẢI kèm mã TikZ vẽ đúng hình đó, chèn ngay trong nội dung câu hỏi dưới dạng khối ```tikz ... ```. Chỉ dùng lệnh TikZ cơ bản: \\draw, \\node, \\fill; vẽ đồ thị hàm số bằng \\draw[domain=a:b, smooth] plot (\\x, {công thức}) và đánh dấu điểm đặc biệt bằng \\fill (x;y) circle. TUYỆT ĐỐI KHÔNG được viết câu nhắc tới hình mà không kèm mã TikZ. Nếu không vẽ được hình thì viết lại câu hỏi sao cho không cần hình (cho đủ dữ kiện bằng lời hoặc bằng số thay cho \"như hình vẽ\").";
   switch (t) {
     case "force":
-      return "Mọi câu hỏi hình học đều phải kèm mã TikZ vẽ hình (chèn trực tiếp mã TikZ dạng text trong nội dung câu hỏi, ví dụ kèm khối ```tikz ... ```, để phía client render thành hình).";
+      return "Mọi câu hỏi hình học đều phải kèm mã TikZ vẽ hình (chèn trực tiếp mã TikZ dạng text trong nội dung câu hỏi, ví dụ kèm khối ```tikz ... ```, để phía client render thành hình). " + figureRule;
     case "none":
       return "KHÔNG dùng mã TikZ. Mô tả hình bằng lời hoặc bằng dữ kiện cho sẵn trong đề.";
     default:
-      return "Chỉ chèn mã TikZ khi câu hỏi thật sự cần hình vẽ (chèn trực tiếp mã TikZ dạng text trong nội dung câu hỏi, ví dụ kèm khối ```tikz ... ```, để phía client render thành hình). Câu không cần hình thì không chèn.";
+      return "Chỉ chèn mã TikZ khi câu hỏi thật sự cần hình vẽ (chèn trực tiếp mã TikZ dạng text trong nội dung câu hỏi, ví dụ kèm khối ```tikz ... ```, để phía client render thành hình). Câu không cần hình thì không chèn. " + figureRule;
   }
 }
 
@@ -217,6 +223,7 @@ export function buildRefinePrompt(
 Quy tắc:
 - Giữ nguyên số câu và cấu trúc các phần, trừ khi yêu cầu nói rõ thêm/bớt/đổi số câu.
 - Giữ nguyên những câu không liên quan đến yêu cầu; chỉ sửa những gì yêu cầu đề cập.
+- Giữ nguyên các khối mã TikZ trong câu hỏi (không xóa hình vẽ); câu hỏi nào nhắc tới hình thì phải có mã TikZ đi kèm.
 - Mọi công thức Toán viết dạng LaTeX trong $...$.
 - Đáp án đúng của trắc nghiệm phân bố đều giữa A, B, C, D.
 - Nếu câu nào đã có trường "solution" thì cập nhật lại cho khớp với nội dung mới; không bịa hướng dẫn giải cho câu không cần.

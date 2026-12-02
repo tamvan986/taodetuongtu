@@ -6,9 +6,10 @@
 // pdf-parse không kèm type (xem lib/pdf-parse.d.ts), và file index.js của
 // nó chạy code test khi được load làm module chính (lỗi trong Next.js),
 // nên import thẳng core lib "pdf-parse/lib/pdf-parse.js" thay vì "pdf-parse".
+// mammoth và pdf-parse KHÔNG import ở đầu file: chúng chỉ được tải khi thật
+// sự cần đọc .docx/.pdf (dynamic import), để các route khác import lib này
+// (sinh đề, tinh chỉnh...) khởi động nhanh hơn trên Vercel gói miễn phí.
 
-import mammoth from "mammoth";
-import pdfParse from "pdf-parse/lib/pdf-parse.js";
 import {
   newId,
   type EssayQuestion,
@@ -68,9 +69,13 @@ export async function extractTextFromFile(
 
   let text: string;
   if (ext === "pdf") {
+    // Chỉ tải pdf-parse khi thật sự đọc PDF.
+    const { default: pdfParse } = await import("pdf-parse/lib/pdf-parse.js");
     const data = (await pdfParse(buffer)) as { text?: string };
     text = (data.text ?? "").trim();
   } else if (ext === "docx") {
+    // Chỉ tải mammoth khi thật sự đọc Word.
+    const { default: mammoth } = await import("mammoth");
     const result = await mammoth.extractRawText({ buffer });
     text = result.value.trim();
   } else if (TEXT_EXTS.has(ext)) {

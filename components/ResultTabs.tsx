@@ -145,7 +145,8 @@ export function normalizeParts(input: unknown): ExamParts {
 }
 
 /** Mọi công thức toán trong file này render qua MathText (components/Katex.tsx):
- *  tự tách $...$ / $$...$$, lỗi thì hiện text thô. */
+ *  tự tách $...$ / $$...$$, khối ```tikz thì hiển thị thành hình vẽ thật
+ *  (components/TikzFigure.tsx); lỗi thì hiện text thô. */
 
 /** Hiển thị đề chỉ-đọc: từng phần I–IV, câu hỏi + đáp án + hướng dẫn giải. */
 function PartsView({ parts }: { parts: ExamParts }) {
@@ -156,10 +157,10 @@ function PartsView({ parts }: { parts: ExamParts }) {
           <h3>{PART_TITLES[0]}</h3>
           {parts.mcq.map((q, i) => (
             <div key={q.id} className="q-block">
-              <p>
+              <div className="q-line">
                 <strong>Câu {i + 1}.</strong> <MathText text={q.question} />{" "}
                 <span className="muted">({q.points}đ)</span>
-              </p>
+              </div>
               {q.options.map((o, oi) => (
                 <p
                   key={oi}
@@ -182,10 +183,10 @@ function PartsView({ parts }: { parts: ExamParts }) {
           <h3>{PART_TITLES[1]}</h3>
           {parts.tf.map((q, i) => (
             <div key={q.id} className="q-block">
-              <p>
+              <div className="q-line">
                 <strong>Câu {i + 1}.</strong> <MathText text={q.question} />{" "}
                 <span className="muted">({q.pointsPerStatement}đ/ý)</span>
-              </p>
+              </div>
               {q.statements.map((s, si) => (
                 <p key={si} style={{ marginLeft: "1rem" }}>
                   {String.fromCharCode(97 + si)}) <MathText text={s.text} /> —{" "}
@@ -201,10 +202,10 @@ function PartsView({ parts }: { parts: ExamParts }) {
           <h3>{PART_TITLES[2]}</h3>
           {parts.short.map((q, i) => (
             <div key={q.id} className="q-block">
-              <p>
+              <div className="q-line">
                 <strong>Câu {i + 1}.</strong> <MathText text={q.question} />{" "}
                 <span className="muted">({q.points}đ)</span>
-              </p>
+              </div>
               <p className="muted" style={{ marginLeft: "1rem" }}>
                 Đáp số: <MathText text={q.answer} />
               </p>
@@ -217,10 +218,10 @@ function PartsView({ parts }: { parts: ExamParts }) {
           <h3>{PART_TITLES[3]}</h3>
           {parts.essay.map((q, i) => (
             <div key={q.id} className="q-block">
-              <p>
+              <div className="q-line">
                 <strong>Câu {i + 1}.</strong> <MathText text={q.question} />{" "}
                 <span className="muted">({q.points}đ)</span>
-              </p>
+              </div>
               {q.rubric && (
                 <p className="muted" style={{ marginLeft: "1rem" }}>
                   Hướng dẫn chấm: <MathText text={q.rubric} />

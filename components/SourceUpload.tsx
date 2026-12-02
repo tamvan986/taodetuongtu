@@ -45,6 +45,7 @@ export default function SourceUpload({
   const [files, setFiles] = useState<File[]>([]);
   const [dragOver, setDragOver] = useState(false);
   const [extracting, setExtracting] = useState(false);
+  const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
   const [truncated, setTruncated] = useState(false);
   const [sourceType, setSourceType] = useState("");
@@ -69,10 +70,75 @@ export default function SourceUpload({
     setFiles((prev) => prev.filter((_, i) => i !== index));
   }
 
-  async function extractOne(file: File): Promise<ExtractResult> {
+  async function extractOne(
+    file: File,
+    onProgress?: (msg: string) => void
+  ): Promise<ExtractResult> {
     const fd = new FormData();
     fd.append("file", file);
-    const res = await fetch("/api/ai/extract", { method: "POST", body: fd });
+    let res: Response;
+    try {
+      res = await fetch("/api/ai/extract", { method: "POST", body: fd });
+    } catch {
+      // Trình duyệt mất kết nối trong lúc gửi/chờ (thường do mạng trường
+      // cắt kết nối im lặng). Đây không phải lỗi key hay model.
+      throw new Error(
+        "Mất kết nối trong lúc chờ AI (Failed to fetch). Máy chủ vẫn đang chạy — thầy bấm lại nút \"AI bóc tách đề gốc\" 1 lần, đừng tải lại trang."
+      );
+    }
+    const contentType = res.headers.get("content-type") ?? "";
+    // Luồng tiến độ NDJSON (nhánh PDF có key / ảnh): đọc từng dòng,
+    // cứ có dòng progress thì hiện lên để thầy biết máy chủ vẫn chạy.
+    if (
+      contentType.includes("ndjson") ||
+      contentType.includes("text/event-stream")
+    ) {
+      if (!res.body) {
+        throw new Error("Máy chủ không trả dữ liệu về. Thử bấm lại 1 lần.");
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let idx = buf.indexOf("\n");
+        while (idx >= 0) {
+          const line = buf.slice(0, idx).trim();
+          buf = buf.slice(idx + 1);
+          idx = buf.indexOf("\n");
+          if (!line) continue;
+          let msg: Record<string, unknown>;
+          try {
+            msg = JSON.parse(line) as Record<string, unknown>;
+          } catch {
+            continue;
+          }
+          if (msg.type === "progress" && typeof msg.message === "string") {
+            onProgress?.(msg.message);
+          } else if (msg.type === "done") {
+            return {
+              text: typeof msg.text === "string" ? msg.text : "",
+              truncated: Boolean(msg.truncated),
+              sourceType:
+                typeof msg.sourceType === "string"
+                  ? msg.sourceType
+                  : file.type,
+            };
+          } else if (msg.type === "error") {
+            throw new Error(
+              (typeof msg.error === "string" && msg.error) ||
+                "AI bóc tách file thất bại."
+            );
+          }
+        }
+      }
+      throw new Error(
+        "Máy chủ ngắt kết nối giữa chừng mà chưa trả kết quả. Thầy bấm lại nút \"AI bóc tách đề gốc\" 1 lần."
+      );
+    }
+    // JSON thường (nhánh text/docx/pdf không key): giữ như trước.
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       throw new Error(
@@ -95,12 +161,18 @@ export default function SourceUpload({
     }
     setExtracting(true);
     setError("");
+    setProgress("Đã gửi file, đang chờ AI đọc đề…");
     try {
       const parts: string[] = [];
       let anyTruncated = false;
       let lastType = "";
-      for (const file of files) {
-        const r = await extractOne(file);
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const r = await extractOne(file, (msg) =>
+          setProgress(
+            files.length > 1 ? `File ${i + 1}/${files.length}: ${msg}` : msg
+          )
+        );
         if (r.text.trim()) parts.push(r.text.trim());
         if (r.truncated) anyTruncated = true;
         lastType = r.sourceType || lastType;
@@ -121,6 +193,7 @@ export default function SourceUpload({
       setError(e instanceof Error ? e.message : "AI bóc tách file thất bại.");
     } finally {
       setExtracting(false);
+      setProgress("");
     }
   }
 
@@ -225,6 +298,12 @@ export default function SourceUpload({
           {showTextInput ? "Ẩn ô nhập văn bản" : "Nhập văn bản"}
         </button>
       </div>
+
+      {extracting && progress && (
+        <div className="alert" style={{ marginTop: "0.75rem" }}>
+          {progress}
+        </div>
+      )}
 
       {error && <div className="alert alert-error">{error}</div>}
 

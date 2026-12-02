@@ -1,13 +1,13 @@
 // Xuất đề thi ra file .docx (Word) bằng thư viện `docx`.
 //
-// GIỚI HẠN QUAN TRỌNG — Công thức LaTeX:
-// `docx` thuần chỉ ghi văn bản, không có engine render LaTeX hay MathML
-// thành công thức toán. Vì vậy mọi công thức dạng $...$ (vd $x^2+1$,
-// $\frac{a}{b}$) được GIỮ NGUYÊN CHUỖI LaTeX trong văn bản Word — học sinh
-// và giáo viên vẫn đọc được ký hiệu, nhưng nó KHÔNG hiển thị đẹp như công
-// thức Equation. Muốn công thức render thật cần chuyển LaTeX -> OMML
-// (Office MathML) bằng bộ chuyển đổi riêng (chưa có trong app này).
-// Không tự ý "dịch" LaTeX sang ký tự Unicode vì dễ sai nghĩa toán học.
+// CÔNG THỨC TOÁN — Equation thật của Word (OMML):
+// Mọi đoạn $...$ / $$...$$ trong câu hỏi, đáp án, ý đúng/sai, lời giải
+// được chuyển thành công thức Equation thật (<m:oMath>) bằng
+// `latexToMath` của docx 9.x (xem lib/latex-to-omml.ts): phân số, căn,
+// lũy thừa, tích phân, tổng, giới hạn, sin/cos/log, ma trận, \mathbb,
+// \text, chữ Hy Lạp, dấu vectơ... Đoạn công thức nào không parse được
+// (lệnh lạ, thiếu dấu }) thì GIỮ NGUYÊN chuỗi LaTeX dưới dạng văn bản
+// thường — không bao giờ làm mất nội dung câu hỏi.
 
 import {
   AlignmentType,
@@ -19,6 +19,7 @@ import {
   TextRun,
 } from "docx";
 import type { ExamParts } from "./exam-types";
+import { richChildren } from "./latex-to-omml";
 
 export interface WordExportExam {
   title: string;
@@ -63,8 +64,10 @@ function para(
     before?: number;
   }
 ): Paragraph {
+  // richChildren: đoạn chữ thường -> TextRun, đoạn $...$ -> Equation
+  // thật của Word, đoạn không parse được -> giữ nguyên chuỗi LaTeX.
   return new Paragraph({
-    children: [run(text, opts)],
+    children: richChildren(text, opts),
     alignment: opts?.alignment ?? AlignmentType.JUSTIFIED,
     spacing: { after: opts?.after ?? 120, before: opts?.before ?? 0 },
   });
@@ -212,8 +215,9 @@ function buildAnswerParagraphs(parts: ExamParts): Paragraph[] {
 /**
  * Tạo file .docx cho một đề thi.
  * Font Times New Roman, cỡ 13 cho toàn bộ văn bản.
- * Công thức LaTeX $...$ được giữ nguyên chuỗi trong văn bản
- * (xem ghi chú GIỚI HẠN ở đầu file).
+ * Công thức LaTeX $...$ được render thành Equation thật của Word (OMML);
+ * đoạn công thức không parse được thì giữ nguyên chuỗi LaTeX trong văn bản
+ * (xem ghi chú ở đầu file và lib/latex-to-omml.ts).
  */
 export async function buildExamDocx(exam: WordExportExam): Promise<Buffer> {
   const parts = exam.parts;
@@ -244,7 +248,7 @@ export async function buildExamDocx(exam: WordExportExam): Promise<Buffer> {
     })
   );
   const meta: string[] = [`Môn: ${exam.subject}`, `Lớp: ${exam.grade}`];
-  if (exam.durationMinutes) meta.push(`Thời gian: ${exam.durationMinutes} phút`);
+  if (exam.durationMinutes) meta.push(`Thời gian: ${exam.durationMinutes} phút (không kể thời gian phát đề)`);
   if (exam.code) meta.push(`Mã đề: ${exam.code}`);
   children.push(
     para(meta.join("  —  "), { alignment: AlignmentType.CENTER, after: 60 })
