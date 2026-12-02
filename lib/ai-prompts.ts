@@ -192,11 +192,13 @@ Quy tắc:
  * Dùng khi giáo viên đã nhập Gemini key; không có key thì route sẽ dùng
  * pdf-parse (chỉ đọc được chữ thường, công thức sẽ bị mất).
  */
-export const PROMPT_EXTRACT_PDF = `Bạn là trợ lý soạn đề thi cho giáo viên Việt Nam. Nhiệm vụ: đọc kỹ file PDF đề thi đính kèm (đọc hết từng trang, theo đúng thứ tự) và chép lại TOÀN BỘ nội dung đề thành văn bản thuần (text).
+export const PROMPT_EXTRACT_PDF = `Bạn là trợ lý soạn đề thi cho giáo viên Việt Nam. Nhiệm vụ: đọc kỹ file PDF đề thi đính kèm (đọc hết từng trang, theo đúng thứ tự, đọc chậm và kỹ từng dòng) và chép lại TOÀN BỘ nội dung đề thành văn bản thuần (text).
 
-Quy tắc:
+Quy tắc BẮT BUỘC — không được bỏ sót công thức:
+- Mọi công thức Toán, tọa độ điểm, vectơ, hệ thức, phương trình, số liệu đều phải chép ĐẦY ĐỦ, viết dạng LaTeX trong $...$ (ví dụ $\\overrightarrow{a}=(1; 2; 3)$, $x^2+1$, $\\frac{a}{b}$). Đây là phần quan trọng nhất của đề Toán.
+- Tuyệt đối KHÔNG được để trống, không được thay công thức bằng dấu chấm "." hay bỏ qua. Một câu hỏi mà thiếu công thức thì coi như chưa chép xong.
+- Nếu một công thức mờ, không đọc chắc được thì chép theo dạng gần đúng nhất có thể rồi ghi [không chắc] ngay sau nó.
 - Chép nguyên văn từng câu hỏi, giữ nguyên số thứ tự câu, giữ cấu trúc các phần (Phần I — Trắc nghiệm, Phần II — Đúng/Sai, Phần III — Trả lời ngắn, Phần IV — Tự luận) nếu đề có ghi.
-- Mọi công thức Toán viết dạng LaTeX trong $...$ (ví dụ $x^2+1$, $\\frac{a}{b}$).
 - Giữ nguyên các đáp án A/B/C/D của câu trắc nghiệm và các ý a)/b)/c)/d) của câu Đúng/Sai.
 - Bỏ qua phần hướng dẫn chung, tiêu đề trường/lớp, họ tên học sinh... chỉ chép câu hỏi và đáp án.
 - Chỉ trả về văn bản đề đã chép, không thêm giải thích, không thêm câu hỏi không có trong đề. Nếu chỗ nào mờ không đọc được thì ghi "[không đọc được]" tại đúng chỗ đó thay vì đoán.`;
