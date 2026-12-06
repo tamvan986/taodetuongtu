@@ -9,7 +9,12 @@ import type {
   ShortQuestion,
   TfQuestion,
 } from "@/lib/exam-types";
-import { PART_TITLES } from "@/lib/exam-types";
+import {
+  PART_TITLES,
+  stripOptionLabel,
+  stripQuestionPrefix,
+  stripStatementLabel,
+} from "@/lib/exam-types";
 import type { SourceFileView } from "@/lib/source-files";
 
 export interface GeneratedExam {
@@ -88,7 +93,7 @@ export function normalizeParts(input: unknown): ExamParts {
     .filter((q) => typeof q.question === "string")
     .map((q) => {
       const rawOptions = (Array.isArray(q.options) ? q.options : []).map((o) =>
-        typeof o === "string" ? o : String(o ?? "")
+        stripOptionLabel(typeof o === "string" ? o : String(o ?? ""))
       );
       const options: [string, string, string, string] = [
         rawOptions[0] ?? "",
@@ -109,7 +114,7 @@ export function normalizeParts(input: unknown): ExamParts {
       }
       return {
         id: uid("mcq", q.id),
-        question: q.question as string,
+        question: stripQuestionPrefix(q.question as string),
         options,
         answer,
         points: num(q.points, 0.25),
@@ -122,11 +127,14 @@ export function normalizeParts(input: unknown): ExamParts {
         .slice(0, 4)
         .map((s) => {
           const st = (s ?? {}) as { text?: unknown; answer?: unknown };
-          return { text: str(st.text), answer: Boolean(st.answer) };
+          return {
+            text: stripStatementLabel(str(st.text)),
+            answer: Boolean(st.answer),
+          };
         });
       return {
         id: uid("tf", q.id),
-        question: q.question as string,
+        question: stripQuestionPrefix(q.question as string),
         statements: [0, 1, 2, 3].map(
           (i) => statements[i] ?? { text: "", answer: false }
         ),
@@ -137,7 +145,7 @@ export function normalizeParts(input: unknown): ExamParts {
     .filter((q) => typeof q.question === "string")
     .map((q) => ({
       id: uid("short", q.id),
-      question: q.question as string,
+      question: stripQuestionPrefix(q.question as string),
       answer: str(q.answer),
       points: num(q.points, 0.5),
     }));
@@ -145,7 +153,7 @@ export function normalizeParts(input: unknown): ExamParts {
     .filter((q) => typeof q.question === "string")
     .map((q) => ({
       id: uid("essay", q.id),
-      question: q.question as string,
+      question: stripQuestionPrefix(q.question as string),
       rubric: typeof q.rubric === "string" ? q.rubric : undefined,
       points: num(q.points, 1),
     }));
@@ -606,10 +614,60 @@ function SourceFilePreview({ files }: { files: SourceFileView[] }) {
                 borderRadius: "0.5rem",
               }}
             />
+          ) : f.images && f.images.length > 0 ? (
+            <div>
+              <p className="muted" style={{ fontSize: "0.9rem", margin: "0 0 0.5rem" }}>
+                Hình vẽ lấy ra từ file Word ({f.images.length} hình, theo thứ
+                tự trong đề):
+              </p>
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: "0.75rem",
+                  alignItems: "flex-start",
+                }}
+              >
+                {f.images.map((img) => (
+                  <figure key={img.name} style={{ margin: 0, maxWidth: "100%" }}>
+                    <img
+                      src={img.url}
+                      alt={`Hình trong đề gốc: ${img.name}`}
+                      style={{
+                        maxWidth: "100%",
+                        border: "1px solid #d1d5db",
+                        borderRadius: "0.5rem",
+                        background: "#fff",
+                      }}
+                    />
+                    <figcaption
+                      className="muted"
+                      style={{ fontSize: "0.8rem", textAlign: "center" }}
+                    >
+                      {img.name}
+                    </figcaption>
+                  </figure>
+                ))}
+              </div>
+              {f.wmfCount ? (
+                <p className="muted" style={{ fontSize: "0.9rem" }}>
+                  Ngoài ra còn {f.wmfCount} hình/công thức dạng WMF không xem
+                  trước được trong trình duyệt (công thức MathType đã được bóc
+                  thành LaTeX trong văn bản đề gốc bên dưới).
+                </p>
+              ) : null}
+            </div>
+          ) : f.wmfCount ? (
+            <p className="muted" style={{ fontSize: "0.9rem" }}>
+              File Word {f.name} có {f.wmfCount} hình/công thức dạng WMF
+              không xem trước được trong trình duyệt (công thức MathType đã
+              được bóc thành LaTeX trong văn bản đề gốc bên dưới). Muốn xem
+              hình vẽ, thầy lưu file thành PDF rồi tải lên lại.
+            </p>
           ) : (
             <p className="muted" style={{ fontSize: "0.9rem" }}>
-              Không xem trước được file {f.name} — chỉ xem trước được file PDF
-              và ảnh.
+              Không xem trước được file {f.name} — chỉ xem trước được file PDF,
+              ảnh và hình nhúng trong file Word.
             </p>
           )}
         </div>

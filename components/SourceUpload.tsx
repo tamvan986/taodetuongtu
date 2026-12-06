@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   createSourceFileViews,
+  extractDocxImages,
   revokeSourceFileViews,
   type SourceFileView,
 } from "@/lib/source-files";
@@ -87,13 +88,31 @@ export default function SourceUpload({
       return;
     }
     setError("");
-    const nextViews = [
-      ...viewsRef.current,
-      ...createSourceFileViews(incoming),
-    ];
+    const created = createSourceFileViews(incoming);
+    const nextViews = [...viewsRef.current, ...created];
     viewsRef.current = nextViews;
     setFiles((prev) => [...prev, ...incoming]);
     onFilesChange?.(nextViews);
+    // File Word: lấy hình raster nhúng bên trong để xem ở tab Đề Gốc
+    // Nguồn (giải nén phía trình duyệt, không chặn việc nạp đề).
+    incoming.forEach((file, idx) => {
+      if (!file.name.toLowerCase().endsWith(".docx")) return;
+      const view = created[idx];
+      void extractDocxImages(file).then(({ images, wmfCount }) => {
+        if (images.length === 0 && wmfCount === 0) return;
+        // File có thể đã bị xóa trong lúc giải nén — chỉ cập nhật
+        // khi view còn tồn tại (so theo đúng đối tượng).
+        if (!viewsRef.current.includes(view)) {
+          for (const img of images) URL.revokeObjectURL(img.url);
+          return;
+        }
+        const updated = viewsRef.current.map((v) =>
+          v === view ? { ...v, images, wmfCount } : v
+        );
+        viewsRef.current = updated;
+        onFilesChange?.(updated);
+      });
+    });
   }
 
   function removeFile(index: number) {

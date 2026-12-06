@@ -1,14 +1,20 @@
 "use client";
 
 import { useEffect, useId, useMemo, useState } from "react";
-import { buildTikzJaxSrcDoc, tikzPlotToSvg } from "@/lib/tikz-plot";
+import {
+  buildTikzJaxSrcDoc,
+  tikzPlotToSvg,
+  tikzSimpleToSvg,
+} from "@/lib/tikz-plot";
 
 /**
  * Hiển thị một khối mã TikZ thành hình vẽ thật trong trang kết quả.
  *
  * Tầng 1 — đồ thị hàm số: vẽ SVG trực tiếp bằng tikzPlotToSvg()
  * (offline, tức thì, không cần mạng).
- * Tầng 2 — hình TikZ khác (bảng biến thiên, hình học...): render bằng
+ * Tầng 1b — bảng biến thiên / hình học cơ bản (rectangle, đường thẳng,
+ * mũi tên, node): vẽ SVG trực tiếp bằng tikzSimpleToSvg() (offline).
+ * Tầng 2 — hình TikZ còn lại: render bằng
  * TikZJax trong iframe riêng (TeX thật chạy bằng WebAssembly). Iframe
  * tự báo chiều cao về sau khi vẽ xong; quá 30 giây không xong thì coi
  * như thất bại.
@@ -17,7 +23,10 @@ import { buildTikzJaxSrcDoc, tikzPlotToSvg } from "@/lib/tikz-plot";
  */
 export function TikzFigure({ code }: { code: string }) {
   const figId = useId().replace(/[^a-zA-Z0-9]/g, "");
-  const plotSvg = useMemo(() => tikzPlotToSvg(code), [code]);
+  const plotSvg = useMemo(
+    () => tikzPlotToSvg(code) ?? tikzSimpleToSvg(code),
+    [code]
+  );
   const [jaxState, setJaxState] = useState<"loading" | "done" | "failed">(
     "loading"
   );
