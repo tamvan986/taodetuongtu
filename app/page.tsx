@@ -27,6 +27,7 @@ import {
   type ExamParts,
   type GenConfig,
 } from "@/lib/exam-types";
+import type { SourceFileView } from "@/lib/source-files";
 
 const DEFAULT_CONFIG: GenConfig = {
   subject: "",
@@ -155,6 +156,13 @@ export default function HomePage() {
   const router = useRouter();
   const [sourceText, setSourceText] = useState("");
   const [sourceTruncated, setSourceTruncated] = useState(false);
+  /**
+   * File gốc đang đính kèm (đã có sẵn blob URL xem trước, do SourceUpload
+   * cấp). Tab "Đề Gốc Nguồn" dùng nó để nhúng xem lại file gốc — đồ thị,
+   * bảng biến thiên trong PDF/ảnh. Rỗng khi chưa tải file, chỉ nhập văn
+   * bản, hoặc đã xóa hết file (lúc đó tab cũng không hiện khung xem).
+   */
+  const [sourceFiles, setSourceFiles] = useState<SourceFileView[]>([]);
   const [config, setConfig] = useState<GenConfig>(DEFAULT_CONFIG);
   const [trials, setTrials] = useState<TrialsInfo | null>(null);
   const [trialsError, setTrialsError] = useState("");
@@ -547,6 +555,7 @@ export default function HomePage() {
           value={sourceText}
           onChange={setSourceText}
           onTruncatedChange={setSourceTruncated}
+          onFilesChange={setSourceFiles}
           disabled={generating}
         />
       </section>
@@ -593,6 +602,7 @@ export default function HomePage() {
 
       <ResultTabs
         sourceText={sourceText}
+        sourceFiles={sourceFiles}
         exams={exams}
         selectedExamId={selectedExamId}
         onSelectExam={setSelectedExamId}
