@@ -10,6 +10,7 @@ import type {
   TfQuestion,
 } from "@/lib/exam-types";
 import { PART_TITLES } from "@/lib/exam-types";
+import type { SourceFileView } from "@/lib/source-files";
 
 export interface GeneratedExam {
   id: string;
@@ -23,6 +24,13 @@ export type ResultTabId = "source" | "generated" | "compare";
 
 interface ResultTabsProps {
   sourceText: string;
+  /**
+   * File gốc đang đính kèm (đã có sẵn blob URL xem trước). Tab Đề Gốc
+   * nhúng xem lại file gốc ở trên cùng — thầy xem được đồ thị, bảng biến
+   * thiên y như trong đề gốc. Rỗng = chưa tải file / chỉ nhập văn bản /
+   * đã xóa hết file: lúc đó không hiện khung xem nào.
+   */
+  sourceFiles?: SourceFileView[];
   exams: GeneratedExam[];
   selectedExamId: string | null;
   onSelectExam: (id: string) => void;
@@ -552,8 +560,67 @@ function EditableParts({
   );
 }
 
+/** Xem lại file gốc đã tải lên (PDF/ảnh) ngay trong tab Đề Gốc — thầy thấy
+ *  được đồ thị, bảng biến thiên y như trong đề gốc, không cần mở file
+ *  ngoài. Khung PDF cao cố định, cuộn bên trong nên file nhiều trang cũng
+ *  không làm vỡ tab. File .docx không xem trước được ngay trong trình
+ *  duyệt nên chỉ hiện tên + ghi chú. */
+function SourceFilePreview({ files }: { files: SourceFileView[] }) {
+  if (files.length === 0) return null;
+  return (
+    <div style={{ marginBottom: "1rem" }}>
+      <p className="muted" style={{ fontSize: "0.9rem", marginBottom: "0.5rem" }}>
+        File gốc đã tải lên — xem lại đề gốc tại đây (kéo xuống để xem từng
+        trang):
+      </p>
+      {files.map((f, i) => (
+        <div key={`${f.name}-${i}`} style={{ marginBottom: "0.75rem" }}>
+          <p
+            style={{
+              fontSize: "0.9rem",
+              fontWeight: 600,
+              margin: "0 0 0.25rem",
+            }}
+          >
+            {f.name}
+          </p>
+          {f.kind === "pdf" ? (
+            <iframe
+              title={`Đề gốc: ${f.name}`}
+              src={f.url}
+              style={{
+                width: "100%",
+                height: "70vh",
+                border: "1px solid #d1d5db",
+                borderRadius: "0.5rem",
+                background: "#fff",
+              }}
+            />
+          ) : f.kind === "image" ? (
+            <img
+              src={f.url}
+              alt={`Đề gốc: ${f.name}`}
+              style={{
+                maxWidth: "100%",
+                border: "1px solid #d1d5db",
+                borderRadius: "0.5rem",
+              }}
+            />
+          ) : (
+            <p className="muted" style={{ fontSize: "0.9rem" }}>
+              Không xem trước được file {f.name} — chỉ xem trước được file PDF
+              và ảnh.
+            </p>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function ResultTabs({
   sourceText,
+  sourceFiles,
   exams,
   selectedExamId,
   onSelectExam,
@@ -595,6 +662,7 @@ export default function ResultTabs({
       {activeTab === "source" && (
         <div className="card">
           <h3 style={{ marginTop: 0 }}>Đề gốc nguồn</h3>
+          <SourceFilePreview files={sourceFiles ?? []} />
           {sourceText.trim() ? (
             <div style={{ whiteSpace: "pre-wrap", lineHeight: 1.7 }}>
               <MathText text={sourceText} />

@@ -1,6 +1,11 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import {
+  createSourceFileViews,
+  revokeSourceFileViews,
+  type SourceFileView,
+} from "@/lib/source-files";
 
 const ACCEPT = ".docx,.pdf,.jpg,.jpeg,.png,.webp,.bmp";
 // Vercel chặn mọi request body vượt 4,5 MB (413 FUNCTION_PAYLOAD_TOO_LARGE)
@@ -15,6 +20,13 @@ interface SourceUploadProps {
   onChange: (text: string) => void;
   /** Báo cho trang cha biết văn bản đã bóc có bị cắt ngắn hay không. */
   onTruncatedChange?: (truncated: boolean) => void;
+  /**
+   * Báo cho trang cha biết file gốc đang đính kèm (để tab "Đề Gốc Nguồn"
+   * nhúng xem lại file gốc — đồ thị, bảng biến thiên trong PDF/ảnh).
+   * Nhận danh sách view đã có sẵn blob URL; trang cha chỉ việc hiển thị,
+   * không tự tạo URL. Danh sách rỗng = không còn file nào.
+   */
+  onFilesChange?: (files: SourceFileView[]) => void;
   disabled?: boolean;
 }
 
@@ -40,6 +52,7 @@ export default function SourceUpload({
   value,
   onChange,
   onTruncatedChange,
+  onFilesChange,
   disabled,
 }: SourceUploadProps) {
   const [files, setFiles] = useState<File[]>([]);
@@ -51,6 +64,17 @@ export default function SourceUpload({
   const [sourceType, setSourceType] = useState("");
   const [showTextInput, setShowTextInput] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  /**
+   * Blob URL xem trước của từng file, giữ song song với `files` theo đúng
+   * thứ tự. Chỉ SourceUpload mới tạo/thu hồi URL (nó là nơi duy nhất giữ
+   * File gốc); trang cha chỉ nhận view để hiển thị.
+   */
+  const viewsRef = useRef<SourceFileView[]>([]);
+
+  // Rời trang / component bị gỡ: thu hồi hết blob URL đã cấp.
+  useEffect(() => {
+    return () => revokeSourceFileViews(viewsRef.current);
+  }, []);
 
   function addFiles(list: FileList | File[] | null | undefined) {
     if (!list) return;
@@ -63,11 +87,24 @@ export default function SourceUpload({
       return;
     }
     setError("");
+    const nextViews = [
+      ...viewsRef.current,
+      ...createSourceFileViews(incoming),
+    ];
+    viewsRef.current = nextViews;
     setFiles((prev) => [...prev, ...incoming]);
+    onFilesChange?.(nextViews);
   }
 
   function removeFile(index: number) {
+    const removed = viewsRef.current[index];
+    if (removed) revokeSourceFileViews([removed]);
+    const nextViews = viewsRef.current.filter((_, i) => i !== index);
+    viewsRef.current = nextViews;
     setFiles((prev) => prev.filter((_, i) => i !== index));
+    // Trang cha nhận danh sách mới (rỗng khi xóa hết) nên tab Đề Gốc
+    // cũng gỡ khung xem file đó theo — không bao giờ còn khung trống.
+    onFilesChange?.(nextViews);
   }
 
   async function extractOne(
