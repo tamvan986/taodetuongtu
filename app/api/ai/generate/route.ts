@@ -244,32 +244,42 @@ export async function POST(req: Request) {
   let failedMessage: string | null = null;
 
   for (let i = 0; i < effectiveCount; i++) {
-    let rawText: string;
-    try {
-      const result = await callGeminiRoundRobin({
-        keys,
-        startIndex: lastNextIndex,
-        prompt,
-        model,
-      });
-      rawText = result.text;
-      lastNextIndex = result.nextIndex;
-    } catch (err) {
-      failedMessage =
-        err instanceof Error ? err.message : "Lỗi khi gọi Gemini.";
-      break;
+    // Sinh đề ở chế độ JSON thuần (Google tự escape LaTeX/TikZ đúng).
+    // Nếu vẫn không parse được (JSON cắt cụt, escape lạ...) thì gọi lại
+    // Gemini đúng 1 lần kèm nhắc nhở — lượt miễn phí chỉ bị trừ khi đề
+    // lưu thành công ở dưới nên lần gọi lại này không tốn lượt của thầy.
+    let parsed: ReturnType<typeof parseExamJson> | null = null;
+    let attemptPrompt = prompt;
+    for (let attempt = 0; attempt < 2 && !parsed; attempt++) {
+      let rawText: string;
+      try {
+        const result = await callGeminiRoundRobin({
+          keys,
+          startIndex: lastNextIndex,
+          prompt: attemptPrompt,
+          model,
+          jsonMode: true,
+        });
+        rawText = result.text;
+        lastNextIndex = result.nextIndex;
+      } catch (err) {
+        failedMessage =
+          err instanceof Error ? err.message : "Lỗi khi gọi Gemini.";
+        break;
+      }
+      try {
+        parsed = parseExamJson(rawText);
+      } catch (err) {
+        failedMessage =
+          err instanceof Error
+            ? err.message
+            : "AI trả về đề thi không hợp lệ.";
+        attemptPrompt =
+          prompt +
+          "\n\nLƯU Ý QUAN TRỌNG: Lần trả lời trước không phải JSON hợp lệ. Hãy trả về CHỈ một JSON hợp lệ duy nhất: mọi dấu gạch chéo ngược trong LaTeX/TikZ phải escape gấp đôi (viết \\\\frac, \\\\begin{tikzpicture} trong chuỗi JSON), không xuống dòng thật bên trong chuỗi (dùng \\n), không bọc trong hàng rào ```, không thêm chữ nào ngoài JSON.";
+      }
     }
-
-    let parsed;
-    try {
-      parsed = parseExamJson(rawText);
-    } catch (err) {
-      failedMessage =
-        err instanceof Error
-          ? err.message
-          : "AI trả về đề thi không hợp lệ.";
-      break;
-    }
+    if (!parsed) break;
 
     const baseTitle =
       config.examTitle || bodyTitle || parsed.title || `Đề ${config.subject} ${config.grade} tương tự`;
