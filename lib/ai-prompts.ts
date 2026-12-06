@@ -189,6 +189,7 @@ Quy tắc:
 - Chép nguyên văn từng câu hỏi, giữ nguyên số thứ tự câu, giữ cấu trúc các phần (Phần I — Trắc nghiệm, Phần II — Đúng/Sai, Phần III — Trả lời ngắn, Phần IV — Tự luận) nếu ảnh có ghi.
 - Mọi công thức Toán viết dạng LaTeX trong $...$ (ví dụ $x^2+1$, $\\frac{a}{b}$).
 - Giữ nguyên các đáp án A/B/C/D của câu trắc nghiệm và các ý a)/b)/c)/d) của câu Đúng/Sai.
+- Quy tắc về HÌNH VẼ — BẮT BUỘC, không được bỏ sót hình: bạn ĐANG NHÌN THẤY các hình trong ảnh (đồ thị hàm số, bảng biến thiên, hình hình học, sơ đồ). Với MỖI hình, ngay tại chỗ câu hỏi nhắc tới hình đó, phải (1) mô tả hình bằng lời đủ dữ kiện để học sinh làm được bài mà không cần nhìn hình gốc (đồ thị đi qua các điểm nào, cực trị ở đâu; bảng biến thiên có những giá trị nào), và (2) chèn thêm khối mã TikZ vẽ lại đúng hình đó, dạng \`\`\`tikz ... \`\`\` (chỉ dùng lệnh TikZ cơ bản: \\draw, \\node, \\fill; vẽ đồ thị bằng \\draw[domain=a:b, smooth] plot (\\x, {công thức})). TUYỆT ĐỐI KHÔNG được để câu hỏi nhắc "như hình bên", "có đồ thị", "bảng biến thiên" mà không có mô tả và mã TikZ đi kèm; hình nào mờ không đọc được thì ghi rõ "[hình ... không đọc được]" tại đúng chỗ đó.
 - Bỏ qua phần hướng dẫn chung, tiêu đề trường/lớp, họ tên học sinh... chỉ chép câu hỏi và đáp án.
 - Chỉ trả về văn bản đề đã chép, không thêm giải thích, không thêm câu hỏi không có trong ảnh. Nếu chỗ nào trong ảnh mờ không đọc được thì ghi "[không đọc được]" tại đúng chỗ đó thay vì đoán.`;
 
@@ -204,6 +205,13 @@ Quy tắc BẮT BUỘC — không được bỏ sót công thức:
 - Mọi công thức Toán, tọa độ điểm, vectơ, hệ thức, phương trình, số liệu đều phải chép ĐẦY ĐỦ, viết dạng LaTeX trong $...$ (ví dụ $\\overrightarrow{a}=(1; 2; 3)$, $x^2+1$, $\\frac{a}{b}$). Đây là phần quan trọng nhất của đề Toán.
 - Tuyệt đối KHÔNG được để trống, không được thay công thức bằng dấu chấm "." hay bỏ qua. Một câu hỏi mà thiếu công thức thì coi như chưa chép xong.
 - Nếu một công thức mờ, không đọc chắc được thì chép theo dạng gần đúng nhất có thể rồi ghi [không chắc] ngay sau nó.
+Quy tắc về HÌNH VẼ — BẮT BUỘC, không được bỏ sót hình:
+- Bạn ĐANG NHÌN THẤY các hình trong file PDF (đồ thị hàm số, bảng biến thiên, hình hình học, sơ đồ, hình vẽ minh họa). Hình là một phần của đề — phải giữ lại, không được bỏ qua.
+- Với MỖI hình/đồ thị/bảng trong đề, ngay tại chỗ câu hỏi nhắc tới hình đó, phải làm cả hai việc:
+  (1) Mô tả hình bằng lời, đủ dữ kiện để học sinh làm được bài mà không cần nhìn hình gốc (ví dụ: đồ thị hàm bậc ba đi qua các điểm (-1;3), (0;1), (1;-1), cực đại tại (-1;3), cực tiểu tại (1;-1); bảng biến thiên: x chạy từ -∞ đến +∞, y' đổi dấu tại x = ...).
+  (2) Chèn thêm khối mã TikZ vẽ lại đúng hình đó, ngay sau phần mô tả, dạng \`\`\`tikz ... \`\`\` (chỉ dùng lệnh TikZ cơ bản: \\draw, \\node, \\fill; vẽ đồ thị hàm số bằng \\draw[domain=a:b, smooth] plot (\\x, {công thức}) và đánh dấu điểm đặc biệt bằng \\fill (x;y) circle).
+- TUYỆT ĐỐI KHÔNG được để câu hỏi nhắc "như hình bên", "có đồ thị", "cho trong hình bên", "bảng biến thiên", "hình vẽ" mà không có mô tả và mã TikZ đi kèm.
+- Nếu một hình mờ, không đọc được thì ghi rõ "[hình ... không đọc được]" tại đúng chỗ đó thay vì bỏ qua.
 - Chép nguyên văn từng câu hỏi, giữ nguyên số thứ tự câu, giữ cấu trúc các phần (Phần I — Trắc nghiệm, Phần II — Đúng/Sai, Phần III — Trả lời ngắn, Phần IV — Tự luận) nếu đề có ghi.
 - Giữ nguyên các đáp án A/B/C/D của câu trắc nghiệm và các ý a)/b)/c)/d) của câu Đúng/Sai.
 - Bỏ qua phần hướng dẫn chung, tiêu đề trường/lớp, họ tên học sinh... chỉ chép câu hỏi và đáp án.

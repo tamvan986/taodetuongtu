@@ -118,8 +118,14 @@ export async function callGemini({
       );
     }
     if (res.status === 503) {
+      // Gợi ý model khác với model đang quá tải (trước đây ghi cứng
+      // "gemini-3.5-flash" nên khi chính 3.5-flash quá tải thì gợi ý
+      // đổi sang đúng model đang lỗi).
+      const altModel = useModel.includes("3.5")
+        ? "gemini-3.8-flash"
+        : "gemini-3.5-flash";
       throw new Error(
-        `Model Gemini "${useModel}" đang quá tải tạm thời (503). Chờ ít phút rồi bấm thử lại, hoặc đổi sang model khác (ví dụ gemini-3.5-flash) trong mục Model AI.`
+        `Model Gemini "${useModel}" đang quá tải tạm thời (503). Chờ ít phút rồi bấm thử lại, hoặc đổi sang model khác (ví dụ ${altModel}) trong mục Model AI.`
       );
     }
     let detail = "";

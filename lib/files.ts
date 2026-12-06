@@ -1,5 +1,6 @@
 // Đọc file đề gốc và bóc/validate JSON đề thi do AI trả về.
-// - extractTextFromFile: .docx qua mammoth, .pdf qua pdf-parse,
+// - extractTextFromFile: .docx qua lib/docx-math.ts (giữ công thức
+//   MathType/OMML dạng LaTeX, dự phòng mammoth), .pdf qua pdf-parse,
 //   .txt/.md/.csv đọc text, ảnh (png/jpg/webp/bmp) trả base64 để gọi vision.
 //   Text cắt ở 150.000 ký tự (trả thêm flag truncated).
 // - parseExamJson: bóc JSON từ text AI trả, validate tối thiểu rồi chuẩn hoá id.
@@ -74,10 +75,22 @@ export async function extractTextFromFile(
     const data = (await pdfParse(buffer)) as { text?: string };
     text = (data.text ?? "").trim();
   } else if (ext === "docx") {
-    // Chỉ tải mammoth khi thật sự đọc Word.
-    const { default: mammoth } = await import("mammoth");
-    const result = await mammoth.extractRawText({ buffer });
-    text = result.value.trim();
+    // Đọc Word kèm công thức: MathType (OLE/ảnh WMF) và OMML chuyển
+    // thành LaTeX $...$ (lib/docx-math.ts) — mammoth bỏ mất công thức
+    // MathType nên chỉ dùng làm dự phòng khi bộ đọc mới lỗi/rỗng,
+    // để việc tải file không bao giờ bị chặn.
+    text = "";
+    try {
+      const { extractDocxWithMath } = await import("./docx-math");
+      text = (await extractDocxWithMath(buffer)).text.trim();
+    } catch {
+      text = "";
+    }
+    if (!text) {
+      const { default: mammoth } = await import("mammoth");
+      const result = await mammoth.extractRawText({ buffer });
+      text = result.value.trim();
+    }
   } else if (TEXT_EXTS.has(ext)) {
     text = buffer.toString("utf8");
   } else {
