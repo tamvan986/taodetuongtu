@@ -70,6 +70,7 @@ function commonRules(config: GenConfig): string {
     : "- Không cần trường hướng dẫn giải.";
   return `Quy tắc chung:
 - Mọi công thức Toán viết dạng LaTeX trong $...$ (ví dụ $x^2+1$, $\\frac{a}{b}$).
+- Vectơ viết bằng $\\overrightarrow{AB}$ (vectơ một chữ dùng $\\vec{a}$), TUYỆT ĐỐI không dùng $\\overline{AB}$ cho vectơ (gạch ngang trên đầu chỉ dùng cho đoạn thẳng/số liên hợp).
 - Phân bố đáp án đúng của trắc nghiệm đều giữa A, B, C, D (mỗi đáp án xuất hiện số lần gần bằng nhau), không dồn vào một đáp án.
 - Câu hỏi bám sát chương trình phổ thông Việt Nam, ngôn ngữ chuẩn xác, không gây hiểu lầm.
 - Điểm mặc định: trắc nghiệm 0.25/câu, Đúng/Sai 0.25/ý, trả lời ngắn 0.5/câu, tự luận 1/câu (tự luận kèm rubric chấm).
@@ -236,7 +237,7 @@ Quy tắc:
 - Giữ nguyên các khối mã TikZ trong câu hỏi (không xóa hình vẽ, giữ nguyên hàng rào \`\`\`tikz ... \`\`\` bao quanh mã, không viết trần \\begin{tikzpicture} ngoài hàng rào); câu hỏi nào nhắc tới hình thì phải có mã TikZ đi kèm.
 - Nội dung câu hỏi không bắt đầu bằng "Câu 1."... và đáp án trắc nghiệm không bắt đầu bằng nhãn "A.", "B.", "C.", "D." (hệ thống tự thêm nhãn).
 - JSON phải hợp lệ tuyệt đối: dấu gạch chéo ngược trong LaTeX/TikZ escape gấp đôi trong chuỗi JSON (\\\\frac, \\\\begin{tikzpicture}), không xuống dòng thật bên trong chuỗi (dùng \\n), không dấu phẩy thừa.
-- Mọi công thức Toán viết dạng LaTeX trong $...$.
+- Mọi công thức Toán viết dạng LaTeX trong $...$. Vectơ viết bằng $\\overrightarrow{AB}$ (hoặc $\\vec{a}$), không dùng $\\overline{AB}$ cho vectơ.
 - Đáp án đúng của trắc nghiệm phân bố đều giữa A, B, C, D.
 - Nếu câu nào đã có trường "solution" thì cập nhật lại cho khớp với nội dung mới; không bịa hướng dẫn giải cho câu không cần.
 - Chỉ trả về JSON hợp lệ, không thêm giải thích ngoài JSON.

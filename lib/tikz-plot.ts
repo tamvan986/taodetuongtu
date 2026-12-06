@@ -606,8 +606,14 @@ export function escapeXml(s: string): string {
     .replace(/"/g, "&quot;");
 }
 
+/** Họ font cho mọi nhãn chữ trong SVG hình vẽ. Trên Vercel không có
+ *  font hệ thống nên nhãn thành ô vuông khi xuất PNG — lib/figure-font.ts
+ *  đăng ký bản subset DejaVu Sans này với fontconfig trước khi sharp
+ *  render; trên web, trình duyệt tự có font dự phòng. */
+export const FIGURE_FONT_FAMILY = "DejaVu Sans, Arial, sans-serif";
+
 function niceStep(range: number): number {
-  const raw = range / 10;
+  const raw = range / 8;
   const pow = Math.pow(10, Math.floor(Math.log10(raw)));
   const n = raw / pow;
   return (n < 1.5 ? 1 : n < 3.5 ? 2 : n < 7.5 ? 5 : 10) * pow;
@@ -615,7 +621,8 @@ function niceStep(range: number): number {
 
 function fmtNum(v: number): string {
   const r = Math.round(v * 100) / 100;
-  return Object.is(r, -0) ? "0" : String(r);
+  // Dấu trừ dài (U+2212) cho đẹp; DejaVu Sans/Arial đều có glyph này.
+  return Object.is(r, -0) ? "0" : String(r).replace("-", "−");
 }
 
 /**
@@ -642,38 +649,47 @@ export function tikzPlotToSvg(code: string): string | null {
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="600" height="380" role="img" aria-label="Đồ thị hàm số">`
   );
   parts.push(`<defs><clipPath id="plotclip"><rect x="${ML}" y="${MT}" width="${pw}" height="${ph}"/></clipPath>`);
-  parts.push(`<marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#374151"/></marker></defs>`);
+  parts.push(`<marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#111827"/></marker></defs>`);
   parts.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="#ffffff"/>`);
 
-  // Lưới + vạch chia độ.
+  // Phong cách sách giáo khoa: KHÔNG kẻ lưới; chỉ vạch chia nhỏ trên
+  // hai trục + nhãn số. Vạch/nhãn đặt theo trục thật (nếu trục nằm
+  // trong khung) thay vì mép khung hình.
   const stepX = niceStep(view.xmax - view.xmin);
   const stepY = niceStep(view.ymax - view.ymin);
+  const axisY = Math.min(Math.max(Y(0), MT), MT + ph);
+  const axisX = Math.min(Math.max(X(0), ML), ML + pw);
   for (let gx = Math.ceil(view.xmin / stepX) * stepX; gx <= view.xmax + 1e-9; gx += stepX) {
     const px = X(gx);
-    parts.push(`<line x1="${px.toFixed(1)}" y1="${MT}" x2="${px.toFixed(1)}" y2="${MT + ph}" stroke="#e5e7eb" stroke-width="1"/>`);
-    parts.push(`<text x="${px.toFixed(1)}" y="${MT + ph + 18}" font-size="11" fill="#6b7280" text-anchor="middle">${fmtNum(gx)}</text>`);
+    if (Math.abs(gx) > 1e-9) {
+      parts.push(`<line x1="${px.toFixed(1)}" y1="${(axisY - 4).toFixed(1)}" x2="${px.toFixed(1)}" y2="${(axisY + 4).toFixed(1)}" stroke="#111827" stroke-width="1.2"/>`);
+    }
+    if (Math.abs(gx) > 1e-9) {
+      parts.push(`<text x="${px.toFixed(1)}" y="${(axisY + 19).toFixed(1)}" font-family="${FIGURE_FONT_FAMILY}" font-size="13" fill="#111827" text-anchor="middle">${fmtNum(gx)}</text>`);
+    }
   }
   for (let gy = Math.ceil(view.ymin / stepY) * stepY; gy <= view.ymax + 1e-9; gy += stepY) {
     const py = Y(gy);
-    parts.push(`<line x1="${ML}" y1="${py.toFixed(1)}" x2="${ML + pw}" y2="${py.toFixed(1)}" stroke="#e5e7eb" stroke-width="1"/>`);
     if (Math.abs(gy) > 1e-9) {
-      parts.push(`<text x="${ML - 6}" y="${(py + 4).toFixed(1)}" font-size="11" fill="#6b7280" text-anchor="end">${fmtNum(gy)}</text>`);
+      parts.push(`<line x1="${(axisX - 4).toFixed(1)}" y1="${py.toFixed(1)}" x2="${(axisX + 4).toFixed(1)}" y2="${py.toFixed(1)}" stroke="#111827" stroke-width="1.2"/>`);
+      parts.push(`<text x="${(axisX - 8).toFixed(1)}" y="${(py + 4).toFixed(1)}" font-family="${FIGURE_FONT_FAMILY}" font-size="13" fill="#111827" text-anchor="end">${fmtNum(gy)}</text>`);
     }
   }
 
-  // Trục tọa độ (chỉ vẽ phần trong khung hình).
-  const y0 = Math.min(Math.max(Y(0), MT), MT + ph);
-  const x0 = Math.min(Math.max(X(0), ML), ML + pw);
-  parts.push(`<line x1="${ML}" y1="${y0.toFixed(1)}" x2="${ML + pw}" y2="${y0.toFixed(1)}" stroke="#374151" stroke-width="1.5" marker-end="url(#arr)"/>`);
-  parts.push(`<line x1="${x0.toFixed(1)}" y1="${MT + ph}" x2="${x0.toFixed(1)}" y2="${MT}" stroke="#374151" stroke-width="1.5" marker-end="url(#arr)"/>`);
-  parts.push(`<text x="${ML + pw - 2}" y="${(y0 - 6).toFixed(1)}" font-size="14" font-style="italic" fill="#374151" text-anchor="end">x</text>`);
-  parts.push(`<text x="${(x0 + 8).toFixed(1)}" y="${MT + 12}" font-size="14" font-style="italic" fill="#374151">y</text>`);
+  // Trục tọa độ đen, đầu mũi tên (chỉ vẽ phần trong khung hình).
+  parts.push(`<line x1="${ML}" y1="${axisY.toFixed(1)}" x2="${ML + pw}" y2="${axisY.toFixed(1)}" stroke="#111827" stroke-width="1.6" marker-end="url(#arr)"/>`);
+  parts.push(`<line x1="${axisX.toFixed(1)}" y1="${MT + ph}" x2="${axisX.toFixed(1)}" y2="${MT}" stroke="#111827" stroke-width="1.6" marker-end="url(#arr)"/>`);
+  parts.push(`<text x="${ML + pw - 16}" y="${(axisY - 9).toFixed(1)}" font-family="${FIGURE_FONT_FAMILY}" font-size="16" font-style="italic" fill="#111827" text-anchor="end">x</text>`);
+  parts.push(`<text x="${(axisX + 9).toFixed(1)}" y="${MT + 13}" font-family="${FIGURE_FONT_FAMILY}" font-size="16" font-style="italic" fill="#111827">y</text>`);
+  parts.push(`<text x="${(axisX - 8).toFixed(1)}" y="${(axisY + 19).toFixed(1)}" font-family="${FIGURE_FONT_FAMILY}" font-size="13" fill="#111827" text-anchor="end">O</text>`);
 
   // Đường cong: lấy mẫu dày; ngắt đường khi gặp điểm gián đoạn
   // (không hữu hạn hoặc nhảy vọt — tiệm cận đứng của hàm phân thức).
-  const colors = ["#2563eb", "#dc2626", "#059669", "#d97706"];
   spec.plots.forEach((p, pi) => {
-    const color = colors[pi % colors.length];
+    // Đường cong đen nét liền như sách giáo khoa (kể cả hàm phân thức
+    // vẽ thành hai nhánh hai lệnh plot — vẫn cùng một đồ thị).
+    const color = "#111827";
+    const dash = "";
     let d = "";
     let pen = false;
     let prevPy = 0;
@@ -699,7 +715,7 @@ export function tikzPlotToSvg(code: string): string | null {
       prevPy = py;
     }
     if (d) {
-      parts.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" clip-path="url(#plotclip)"/>`);
+      parts.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"${dash} clip-path="url(#plotclip)"/>`);
     }
   });
 
@@ -715,7 +731,7 @@ export function tikzPlotToSvg(code: string): string | null {
     }
     const px = X(pt.x);
     const py = Y(pt.y);
-    parts.push(`<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="4.5" fill="#dc2626" stroke="#ffffff" stroke-width="1.5"/>`);
+    parts.push(`<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="4" fill="#111827" stroke="#ffffff" stroke-width="1.2"/>`);
     if (pt.label) {
       const label = escapeXml(pt.label);
       let lx = px;
@@ -734,7 +750,7 @@ export function tikzPlotToSvg(code: string): string | null {
       } else {
         ly = py - 10;
       }
-      parts.push(`<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" font-size="13" fill="#1f2937" text-anchor="${anchor}">${label}</text>`);
+      parts.push(`<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" font-family="${FIGURE_FONT_FAMILY}" font-size="14" fill="#1f2937" text-anchor="${anchor}">${label}</text>`);
     }
   }
 
@@ -788,11 +804,15 @@ export function buildTikzJaxSrcDoc(code: string, figureId: string): string | nul
 // trả null để tầng TikZJax xử lý tiếp.
 // ---------------------------------------------------------------------------
 
+type NodePos =
+  | "above" | "below" | "left" | "right"
+  | "above left" | "above right" | "below left" | "below right";
+
 interface SimpleNode {
   x: number;
   y: number;
   text: string;
-  pos?: "above" | "below" | "left" | "right";
+  pos?: NodePos;
 }
 interface SimpleLine {
   pts: [number, number][];
@@ -800,6 +820,7 @@ interface SimpleLine {
   arrowEnd: boolean;
   thick: boolean;
   dashed: boolean;
+  fill: boolean;
 }
 interface SimpleRect {
   x1: number;
@@ -813,14 +834,44 @@ interface SimpleCircle {
   y: number;
   r: number;
   fill: boolean;
+  dashed: boolean;
+  thick: boolean;
+}
+interface SimpleEllipse {
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  fill: boolean;
+  dashed: boolean;
+  thick: boolean;
 }
 interface SimpleFigure {
   nodes: SimpleNode[];
   lines: SimpleLine[];
   rects: SimpleRect[];
   circles: SimpleCircle[];
+  ellipses: SimpleEllipse[];
 }
 
+/** Vị trí nhãn node, kể cả chéo (above left, below right...) — hình học
+ *  không gian (hình hộp, lăng trụ) dùng rất nhiều. */
+function nodePosFromOpts(opts: string | undefined): NodePos | undefined {
+  if (!opts) return undefined;
+  const above = /\babove\b/.test(opts);
+  const below = /\bbelow\b/.test(opts);
+  const left = /\bleft\b/.test(opts);
+  const right = /\bright\b/.test(opts);
+  if (above && left) return "above left";
+  if (above && right) return "above right";
+  if (below && left) return "below left";
+  if (below && right) return "below right";
+  if (above) return "above";
+  if (below) return "below";
+  if (left) return "left";
+  if (right) return "right";
+  return undefined;
+}
 const COORD_RE = /\(\s*(-?[\d.]+)\s*[,;]\s*(-?[\d.]+)\s*\)/g;
 
 /** Chuyển nhãn node TikZ ($...$ đơn giản) thành chữ Unicode hiển thị được.
@@ -904,86 +955,214 @@ function parseCoords(s: string): [number, number][] {
 
 /**
  * Phân tích mã TikZ thuộc tập lệnh đơn giản (bảng biến thiên, hình học
- * cơ bản). Trả null nếu mã chứa lệnh ngoài tập này (plot, axis, arc,
- * foreach...) — khi đó tầng TikZJax sẽ xử lý.
+ * cơ bản kể cả hình không gian kiểu hình hộp/lăng trụ: \coordinate đặt
+ * tên điểm, \draw nối điểm theo tên, cạnh khuất dashed, nhãn đỉnh).
+ * Trả null nếu mã chứa lệnh ngoài tập này (plot, axis, arc, foreach...)
+ * — khi đó tầng TikZJax sẽ xử lý.
  */
 export function parseSimpleTikz(code: string): SimpleFigure | null {
   const body = stripTikzWrapper(stripComments(code));
-  if (/\\(begin|plot|addplot|foreach|path|clip|shade|pattern)\b/.test(body)) {
+  if (/\\(begin|plot|addplot|foreach|clip|shade|pattern)\b/.test(body)) {
     return null;
   }
-  const fig: SimpleFigure = { nodes: [], lines: [], rects: [], circles: [] };
+  const fig: SimpleFigure = {
+    nodes: [], lines: [], rects: [], circles: [], ellipses: [],
+  };
+  const coords = new Map<string, [number, number]>();
+
+  // Một điểm trong lệnh vẽ: (x,y) | (Tên) | ++(dx,dy) | +(dx,dy).
+  // Trả điểm tuyệt đối + vị trí đọc tiếp, hoặc null nếu không hiểu.
+  const readPoint = (
+    s: string,
+    i: number,
+    prev: [number, number] | null
+  ): { pt: [number, number]; next: number } | null => {
+    let rel = false;
+    if (s.startsWith("++", i)) { rel = true; i += 2; }
+    else if (s[i] === "+") { rel = true; i += 1; }
+    if (s[i] !== "(") return null;
+    const close = s.indexOf(")", i);
+    if (close === -1) return null;
+    const inner = s.slice(i + 1, close).trim();
+    const numM = /^(-?[\d.]+)\s*[,;]\s*(-?[\d.]+)$/.exec(inner);
+    if (numM) {
+      const dx = Number(numM[1]);
+      const dy = Number(numM[2]);
+      if (rel) {
+        if (!prev) return null;
+        return { pt: [prev[0] + dx, prev[1] + dy], next: close + 1 };
+      }
+      return { pt: [dx, dy], next: close + 1 };
+    }
+    if (!rel && coords.has(inner)) {
+      return { pt: coords.get(inner)!, next: close + 1 };
+    }
+    return null;
+  };
+
   for (const rawStmt of splitStatements(body)) {
     const stmt = rawStmt.trim();
     if (!stmt) continue;
-    // \node[opts] (tên) at (x,y) {nhãn}  |  \node at (x,y) {nhãn}
-    let m = /^\\node\s*(?:\[([^\]]*)\])?\s*(?:\([^)]*\)\s*)?at\s*\(\s*(-?[\d.]+)\s*[,;]\s*(-?[\d.]+)\s*\)\s*(?:\[([^\]]*)\])?\s*\{([\s\S]*)\}$/.exec(stmt);
+
+    // \coordinate[opts] (Tên) at (x,y) | at (TênKhác) | at ($(A)+(dx,dy)$)
+    let m = /^\\coordinate\s*(?:\[[^\]]*\])?\s*\(([^)]+)\)\s*at\s*([\s\S]*)$/.exec(stmt);
+    if (m) {
+      const name = m[1].trim();
+      const at = m[2].trim();
+      const calcM = /^\(\s*\$\s*\(\s*([^)]+?)\s*\)\s*\+\s*\(\s*(-?[\d.]+)\s*[,;]\s*(-?[\d.]+)\s*\)\s*\$\s*\)$/.exec(at);
+      if (calcM && coords.has(calcM[1].trim())) {
+        const base = coords.get(calcM[1].trim())!;
+        coords.set(name, [base[0] + Number(calcM[2]), base[1] + Number(calcM[3])]);
+        continue;
+      }
+      const rp = readPoint(at, 0, null);
+      if (!rp || at.slice(rp.next).trim()) return null;
+      coords.set(name, rp.pt);
+      continue;
+    }
+
+    // \node[opts] (tên) at (x,y)|(Tên) {nhãn} | \node[opts] at ... {nhãn}
+    // | \node[opts] (TênĐãĐặt) {nhãn}
+    m = /^\\node\s*(?:\[([^\]]*)\])?\s*(?:\(([^)]+)\)\s*)?(?:at\s*(\([\s\S]*?\))\s*)?(?:\[([^\]]*)\])?\s*\{([\s\S]*)\}$/.exec(stmt);
     if (m) {
       const text = nodeTextToPlain(m[5]);
       if (text === null) return null;
+      let pt: [number, number] | null = null;
+      if (m[3]) {
+        const rp = readPoint(m[3].trim(), 0, null);
+        if (!rp) return null;
+        pt = rp.pt;
+      } else if (m[2] && coords.has(m[2].trim())) {
+        pt = coords.get(m[2].trim())!;
+      }
+      if (!pt) return null;
+      if (m[2]) coords.set(m[2].trim(), pt);
       fig.nodes.push({
-        x: Number(m[2]),
-        y: Number(m[3]),
-        text,
-        pos: posFromOpts(m[1] ?? m[4]),
+        x: pt[0], y: pt[1], text,
+        pos: nodePosFromOpts(m[1] ?? m[4]),
       });
       continue;
     }
-    // \draw[opts] ... / \fill[opts] ...
-    m = /^\\(draw|fill|filldraw)\s*(?:\[([^\]]*)\])?\s*([\s\S]*)$/.exec(stmt);
+
+    // \draw / \fill / \filldraw / \path[draw...]
+    m = /^\\(draw|fill|filldraw|path)\s*(?:\[([^\]]*)\])?\s*([\s\S]*)$/.exec(stmt);
     if (!m) return null;
     const cmd = m[1];
     const opts = m[2] ?? "";
-    const rest = m[3].trim();
-    const thick = /\bthick\b|\bvery thick\b|\bultra thick\b/.test(opts);
+    let rest = m[3].trim();
+    const thick = /\bthick\b/.test(opts);
     const dashed = /\bdashed\b|\bdotted\b/.test(opts);
     const arrowEnd = /->|<->/.test(opts);
     const arrowStart = /<-|<->/.test(opts);
+    const wantFill = cmd === "fill" || cmd === "filldraw" || /\bfill\b/.test(opts);
 
-    const rectM = /^\(\s*(-?[\d.]+)\s*[,;]\s*(-?[\d.]+)\s*\)\s*rectangle\s*\(\s*(-?[\d.]+)\s*[,;]\s*(-?[\d.]+)\s*\)$/.exec(rest);
-    if (rectM && cmd === "draw") {
+    // Nhãn node gắn cuối lệnh (vd cạnh có nhãn độ dài): tách ra trước,
+    // đặt ở điểm giữa đường sau khi đọc xong các điểm.
+    let tailLabel: { text: string; pos?: NodePos } | null = null;
+    const tailNodeM = /\bnode\s*(?:\[([^\]]*)\])?\s*\{([\s\S]*)\}\s*$/.exec(rest);
+    if (tailNodeM && !/circle|ellipse|rectangle/.test(rest)) {
+      const text = nodeTextToPlain(tailNodeM[2]);
+      if (text === null) return null;
+      tailLabel = { text, pos: nodePosFromOpts(tailNodeM[1]) };
+      rest = rest.slice(0, tailNodeM.index).trim();
+    }
+
+    // Hình chữ nhật: điểm rectangle điểm.
+    const rectIdx = rest.indexOf("rectangle");
+    if (rectIdx > 0 && cmd !== "fill") {
+      const a = readPoint(rest, 0, null);
+      if (!a) return null;
+      const after = rest.slice(rectIdx + "rectangle".length).trim();
+      const b = readPoint(after, 0, null);
+      if (!b || after.slice(b.next).trim()) return null;
       fig.rects.push({
-        x1: Number(rectM[1]), y1: Number(rectM[2]),
-        x2: Number(rectM[3]), y2: Number(rectM[4]),
-        thick,
+        x1: a.pt[0], y1: a.pt[1], x2: b.pt[0], y2: b.pt[1], thick,
       });
       continue;
     }
-    const circleM = /^\(\s*(-?[\d.]+)\s*[,;]\s*(-?[\d.]+)\s*\)\s*circle\s*(?:\(\s*(-?[\d.]+)(?:pt|mm|cm)?\s*\)|\[\s*radius\s*=\s*(-?[\d.]+)(?:pt|mm|cm)?\s*\])\s*(?:node\s*(?:\[[^\]]*\])?\s*\{[\s\S]*\})?$/.exec(rest);
-    if (circleM) {
-      let r = Number(circleM[3] ?? circleM[4] ?? 0.08);
-      // Bán kính ghi dạng pt (vd circle (2pt)) -> đổi sang đơn vị tọa độ.
-      if (/pt\s*\)/.test(rest) || /pt\s*\]/.test(rest)) r = r / 28;
-      if (!(r > 0)) r = 0.08;
-      fig.circles.push({
-        x: Number(circleM[1]), y: Number(circleM[2]), r,
-        fill: cmd !== "draw",
-      });
-      continue;
-    }
-    // Đường gấp khúc: (x,y) -- (x,y) [-- (x,y) ...] [node...] / cycle
-    if (/^\(\s*-?[\d.]+\s*[,;]\s*-?[\d.]+\s*\)\s*--/.test(rest)) {
-      const pts = parseCoords(rest);
-      if (pts.length < 2) return null;
-      // Sau tọa độ cuối chỉ cho phép "cycle" hoặc node nhãn đơn giản.
-      const tail = rest.slice(rest.lastIndexOf(")") + 1).trim();
-      if (tail && tail !== "cycle" && !/^node\s*(?:\[[^\]]*\])?\s*\{[\s\S]*\}$/.test(tail)) {
-        return null;
+
+    // Đường tròn / elip: điểm circle (...) | điểm ellipse (a and b).
+    const circM = /\b(circle|ellipse)\b/.exec(rest);
+    if (circM) {
+      const center = readPoint(rest, 0, null);
+      if (!center) return null;
+      const after = rest.slice(circM.index + circM[1].length).trim();
+      if (circM[1] === "circle") {
+        const rm = /^(?:\(\s*(-?[\d.]+)(pt|mm|cm)?\s*\)|\[\s*radius\s*=\s*(-?[\d.]+)(pt|mm|cm)?\s*\])/.exec(after);
+        if (!rm) return null;
+        let r = Number(rm[1] ?? rm[3] ?? 0.08);
+        if (rm[2] === "pt" || rm[4] === "pt") r = r / 28;
+        if (!(r > 0)) r = 0.08;
+        fig.circles.push({
+          x: center.pt[0], y: center.pt[1], r,
+          fill: wantFill, dashed, thick,
+        });
+      } else {
+        const em = /^(?:\(\s*(-?[\d.]+)(?:pt|mm|cm)?\s+and\s+(-?[\d.]+)(?:pt|mm|cm)?\s*\)|\[\s*x radius\s*=\s*(-?[\d.]+)(?:pt|mm|cm)?\s*,\s*y radius\s*=\s*(-?[\d.]+)(?:pt|mm|cm)?\s*\])/.exec(after);
+        if (!em) return null;
+        const rx = Number(em[1] ?? em[3]);
+        const ry = Number(em[2] ?? em[4]);
+        if (!(rx > 0) || !(ry > 0)) return null;
+        fig.ellipses.push({
+          x: center.pt[0], y: center.pt[1], rx, ry,
+          fill: wantFill, dashed, thick,
+        });
       }
-      if (tail === "cycle") pts.push(pts[0]);
-      fig.lines.push({ pts, arrowStart, arrowEnd, thick, dashed });
       continue;
     }
-    return null;
+
+    // Đường gấp khúc: điểm -- điểm [-- điểm ...] [cycle]
+    // (kể cả điểm theo tên \coordinate và điểm tương đối ++(dx,dy)
+    // cho dấu góc vuông). Một điểm đơn độc kèm circle đã xử lý ở trên.
+    const pts: [number, number][] = [];
+    let i = 0;
+    let prev: [number, number] | null = null;
+    let closed = false;
+    for (;;) {
+      i = skipWs(rest, i);
+      if (rest.startsWith("cycle", i)) {
+        closed = true;
+        i += "cycle".length;
+        break;
+      }
+      const rp = readPoint(rest, i, prev);
+      if (!rp) return null;
+      pts.push(rp.pt);
+      prev = rp.pt;
+      i = skipWs(rest, rp.next);
+      if (rest.startsWith("--", i)) {
+        i += 2;
+        continue;
+      }
+      break;
+    }
+    if (rest.slice(i).trim()) return null;
+    if (pts.length < 2) return null;
+    if (closed) pts.push(pts[0]);
+    fig.lines.push({
+      pts, arrowStart, arrowEnd, thick, dashed,
+      fill: wantFill && closed,
+    });
+    if (tailLabel && tailLabel.text) {
+      const mid = pts[Math.floor(pts.length / 2)];
+      const a = pts[Math.max(0, Math.floor(pts.length / 2) - (pts.length % 2 === 0 ? 1 : 0))];
+      fig.nodes.push({
+        x: (a[0] + mid[0]) / 2, y: (a[1] + mid[1]) / 2,
+        text: tailLabel.text, pos: tailLabel.pos ?? "above",
+      });
+    }
   }
   const total =
-    fig.nodes.length + fig.lines.length + fig.rects.length + fig.circles.length;
+    fig.nodes.length + fig.lines.length + fig.rects.length +
+    fig.circles.length + fig.ellipses.length;
   return total > 0 ? fig : null;
 }
 
 /**
- * Vẽ hình TikZ đơn giản (bảng biến thiên, hình học cơ bản) thành SVG,
- * hoặc null nếu mã ngoài tập lệnh đơn giản (khi đó dùng TikZJax).
+ * Vẽ hình TikZ đơn giản (bảng biến thiên, hình học cơ bản, hình hộp...)
+ * thành SVG, hoặc null nếu mã ngoài tập lệnh đơn giản (khi đó dùng
+ * TikZJax). Nhãn chữ dùng họ font FIGURE_FONT_FAMILY để khi xuất PNG
+ * bằng sharp trên máy chủ không font vẫn đọc được (xem figure-font.ts).
  */
 export function tikzSimpleToSvg(code: string): string | null {
   const fig = parseSimpleTikz(code);
@@ -995,6 +1174,7 @@ export function tikzSimpleToSvg(code: string): string | null {
   for (const l of fig.lines) for (const [x, y] of l.pts) { xs.push(x); ys.push(y); }
   for (const r of fig.rects) { xs.push(r.x1, r.x2); ys.push(r.y1, r.y2); }
   for (const c of fig.circles) { xs.push(c.x - c.r, c.x + c.r); ys.push(c.y - c.r, c.y + c.r); }
+  for (const e of fig.ellipses) { xs.push(e.x - e.rx, e.x + e.rx); ys.push(e.y - e.ry, e.y + e.ry); }
   if (xs.length === 0) return null;
   let xmin = Math.min(...xs);
   let xmax = Math.max(...xs);
@@ -1035,7 +1215,7 @@ export function tikzSimpleToSvg(code: string): string | null {
       .map(([x, y], i) => `${i === 0 ? "M" : "L"}${X(x).toFixed(1)},${Y(y).toFixed(1)}`)
       .join(" ");
     parts.push(
-      `<path d="${d}" fill="none" stroke="#1f2937" stroke-width="${l.thick ? 2.2 : 1.5}" stroke-linejoin="round" stroke-linecap="round"` +
+      `<path d="${d}" fill="${l.fill ? "rgba(37,99,235,0.08)" : "none"}" stroke="#1f2937" stroke-width="${l.thick ? 2.2 : 1.5}" stroke-linejoin="round" stroke-linecap="round"` +
         (l.dashed ? ` stroke-dasharray="6 4"` : "") +
         (l.arrowEnd ? ` marker-end="url(#sarr)"` : "") +
         (l.arrowStart ? ` marker-start="url(#sarr)"` : "") +
@@ -1047,7 +1227,17 @@ export function tikzSimpleToSvg(code: string): string | null {
       `<circle cx="${X(c.x).toFixed(1)}" cy="${Y(c.y).toFixed(1)}" r="${Math.max(2.5, c.r * scale).toFixed(1)}" ` +
         (c.fill
           ? `fill="#1f2937"/>`
-          : `fill="none" stroke="#1f2937" stroke-width="1.5"/>`)
+          : `fill="none" stroke="#1f2937" stroke-width="${c.thick ? 2.2 : 1.5}"` +
+            (c.dashed ? ` stroke-dasharray="6 4"` : "") + `/>`)
+    );
+  }
+  for (const e of fig.ellipses) {
+    parts.push(
+      `<ellipse cx="${X(e.x).toFixed(1)}" cy="${Y(e.y).toFixed(1)}" rx="${(e.rx * scale).toFixed(1)}" ry="${(e.ry * scale).toFixed(1)}" ` +
+        (e.fill
+          ? `fill="rgba(37,99,235,0.08)" stroke="#1f2937" stroke-width="1.5"/>`
+          : `fill="none" stroke="#1f2937" stroke-width="${e.thick ? 2.2 : 1.5}"` +
+            (e.dashed ? ` stroke-dasharray="6 4"` : "") + `/>`)
     );
   }
   for (const n of fig.nodes) {
@@ -1055,12 +1245,19 @@ export function tikzSimpleToSvg(code: string): string | null {
     let tx = X(n.x);
     let ty = Y(n.y);
     let anchor = "middle";
-    if (n.pos === "above") ty -= 12;
-    else if (n.pos === "below") ty += 14;
-    else if (n.pos === "left") { tx -= 8; anchor = "end"; }
-    else if (n.pos === "right") { tx += 8; anchor = "start"; }
+    switch (n.pos) {
+      case "above": ty -= 13; break;
+      case "below": ty += 15; break;
+      case "left": tx -= 8; anchor = "end"; break;
+      case "right": tx += 8; anchor = "start"; break;
+      case "above left": tx -= 7; ty -= 11; anchor = "end"; break;
+      case "above right": tx += 7; ty -= 11; anchor = "start"; break;
+      case "below left": tx -= 7; ty += 13; anchor = "end"; break;
+      case "below right": tx += 7; ty += 13; anchor = "start"; break;
+      default: break;
+    }
     parts.push(
-      `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" font-size="16" fill="#111827" text-anchor="${anchor}" dominant-baseline="central">${escapeXml(n.text)}</text>`
+      `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" font-family="${FIGURE_FONT_FAMILY}" font-size="17" fill="#111827" text-anchor="${anchor}" dominant-baseline="central">${escapeXml(n.text)}</text>`
     );
   }
   parts.push("</svg>");

@@ -104,7 +104,13 @@ export function splitMathSegments(text: string): MathSegment[] {
 export function latexToMathOrNull(
   latex: string
 ): ReturnType<typeof latexToMath> | null {
-  const inner = latex.trim();
+  // Chuẩn hoá nhẹ cho đẹp trong đoạn văn: \dfrac/\tfrac thành \frac
+  // (Word tự co giãn theo ngữ cảnh, tránh phân số cao làm giãn dòng),
+  // bỏ \displaystyle (không có nghĩa trong Equation nội dòng).
+  const inner = latex
+    .trim()
+    .replace(/\\[dt]frac\b/g, "\\frac")
+    .replace(/\\displaystyle\b/g, "");
   if (!inner) return null;
   try {
     const comps = latexToMath(inner);

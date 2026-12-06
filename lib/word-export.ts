@@ -39,6 +39,7 @@ import {
   stripStatementLabel,
 } from "./exam-types";
 import { richChildren } from "./latex-to-omml";
+import { ensureFigureFont } from "./figure-font";
 import {
   parseTikzTable,
   splitTikzSegments,
@@ -127,7 +128,18 @@ function tikzTableBlock(code: string): Table | null {
               new TableCell({
                 children: [
                   new Paragraph({
-                    children: richChildren(cell),
+                    // Mũi tên ↗/↘/→: Times New Roman không có glyph này
+                    // (hiện ô vuông trong Word) nên đưa qua Equation
+                    // (Cambria Math) — Word nào cũng vẽ được.
+                    children: richChildren(
+                      cell === "↗"
+                        ? "$\\nearrow$"
+                        : cell === "↘"
+                          ? "$\\searrow$"
+                          : cell === "→"
+                            ? "$\\rightarrow$"
+                            : cell
+                    ),
                     alignment: AlignmentType.CENTER,
                     spacing: { after: 40, before: 40 },
                   }),
@@ -143,6 +155,10 @@ function tikzTableBlock(code: string): Table | null {
  *  Sharp lỗi/thiếu thì trả null để phía gọi dùng ghi chú thay thế. */
 async function svgImageBlock(svg: string): Promise<Paragraph | null> {
   try {
+    // Đăng ký font hình vẽ với fontconfig TRƯỚC khi nạp sharp: máy chủ
+    // Vercel không có font hệ thống, thiếu bước này nhãn số trên đồ thị
+    // thành ô vuông rỗng trong file Word (xem lib/figure-font.ts).
+    ensureFigureFont();
     const { default: sharp } = await import("sharp");
     const png = await sharp(Buffer.from(svg), { density: 200 })
       .png()
@@ -151,7 +167,7 @@ async function svgImageBlock(svg: string): Promise<Paragraph | null> {
     const hm = /height="(\d+)"/.exec(svg);
     const w = wm ? Number(wm[1]) : 600;
     const h = hm ? Number(hm[1]) : 380;
-    const width = Math.min(540, Math.max(240, w));
+    const width = Math.min(440, Math.max(240, w));
     const height = Math.round((width * h) / Math.max(1, w));
     return new Paragraph({
       children: [
