@@ -150,37 +150,49 @@ export async function POST(req: Request) {
   }
   const model = teacher.geminiModel?.trim() || GEMINI_MODEL;
 
-  let rawText: string;
+  // Tinh chỉnh ở chế độ JSON thuần; parse lỗi thì gọi lại đúng 1 lần
+  // kèm nhắc nhở (tinh chỉnh không tính lượt nên không tốn gì thêm).
+  let parsed: ReturnType<typeof parseExamJson> | null = null;
   let nextIndex = teacher.geminiKeyIndex ?? 0;
-  try {
-    const result = await callGeminiRoundRobin({
-      keys,
-      startIndex: teacher.geminiKeyIndex ?? 0,
-      prompt: buildRefinePrompt(exam.parts, instruction),
-      model,
-    });
-    rawText = result.text;
-    nextIndex = result.nextIndex;
-  } catch (err) {
-    return NextResponse.json(
-      {
-        error:
-          err instanceof Error ? err.message : "Lỗi khi gọi Gemini.",
-      },
-      { status: 502 }
-    );
+  let attemptPrompt = buildRefinePrompt(exam.parts, instruction);
+  let parseError: Error | null = null;
+  for (let attempt = 0; attempt < 2 && !parsed; attempt++) {
+    let rawText: string;
+    try {
+      const result = await callGeminiRoundRobin({
+        keys,
+        startIndex: nextIndex,
+        prompt: attemptPrompt,
+        model,
+        jsonMode: true,
+      });
+      rawText = result.text;
+      nextIndex = result.nextIndex;
+    } catch (err) {
+      return NextResponse.json(
+        {
+          error:
+            err instanceof Error ? err.message : "Lỗi khi gọi Gemini.",
+        },
+        { status: 502 }
+      );
+    }
+    try {
+      parsed = parseExamJson(rawText);
+    } catch (err) {
+      parseError =
+        err instanceof Error
+          ? err
+          : new Error("AI trả về đề thi không hợp lệ.");
+      attemptPrompt =
+        buildRefinePrompt(exam.parts, instruction) +
+        "\n\nLƯU Ý QUAN TRỌNG: Lần trả lời trước không phải JSON hợp lệ. Hãy trả về CHỈ một JSON hợp lệ duy nhất: mọi dấu gạch chéo ngược trong LaTeX/TikZ phải escape gấp đôi (viết \\\\frac, \\\\begin{tikzpicture} trong chuỗi JSON), không xuống dòng thật bên trong chuỗi (dùng \\n), không bọc trong hàng rào ```, không thêm chữ nào ngoài JSON.";
+    }
   }
-
-  let parsed;
-  try {
-    parsed = parseExamJson(rawText);
-  } catch (err) {
+  if (!parsed) {
     return NextResponse.json(
       {
-        error:
-          err instanceof Error
-            ? err.message
-            : "AI trả về đề thi không hợp lệ.",
+        error: parseError?.message ?? "AI trả về đề thi không hợp lệ.",
       },
       { status: 502 }
     );
