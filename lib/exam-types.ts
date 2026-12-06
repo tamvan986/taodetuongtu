@@ -162,3 +162,45 @@ export function remainingFreeGenerations(
   if (isProActive(proExpiresAt)) return null;
   return Math.max(0, FREE_GENERATIONS - generationsUsed);
 }
+
+/**
+ * Làm sạch nhãn trùng lặp do AI tự chèn vào nội dung (giao diện và file
+ * Word đều tự thêm nhãn "Câu N." / "A." / "a)" nên nội dung không được
+ * chứa sẵn các nhãn đó — lỗi thực tế: đáp án hiện "A. B. x = 3").
+ * Chỉ bỏ nhãn ở đầu chuỗi khi đúng mẫu nhãn ngắn; không đụng nội dung
+ * thật (vd đáp án bắt đầu bằng "A là điểm..." không bị cắt vì sau chữ A
+ * không có dấu ./)/:).
+ */
+export function stripOptionLabel(text: string): string {
+  if (typeof text !== "string") return text;
+  let out = text;
+  // "A. ", "B) ", "C: ", "D - " ở đầu (chữ hoa/thường A–D). Lặp tối đa
+  // 3 lần để gỡ cả nhãn chồng nhãn ("A. B. x = 3" trong đề đã lưu).
+  for (let i = 0; i < 3; i++) {
+    const m = /^\s*[A-Da-d]\s*[.):\-]\s+/.exec(out);
+    if (!m) break;
+    const rest = out.slice(m[0].length);
+    // Chỉ cắt khi phần còn lại vẫn có nội dung.
+    if (!rest.trim()) break;
+    out = rest;
+  }
+  return out;
+}
+
+/** Bỏ tiền tố "Câu 9." / "Câu 9:" / "Question 9." ở đầu câu hỏi. */
+export function stripQuestionPrefix(text: string): string {
+  if (typeof text !== "string") return text;
+  const m = /^\s*(?:Câu|Cau|Question)\s+\d+\s*[.:)]\s*/i.exec(text);
+  if (!m) return text;
+  const rest = text.slice(m[0].length);
+  return rest.trim() ? rest : text;
+}
+
+/** Bỏ nhãn ý "a) " / "b. " ở đầu ý Đúng/Sai (giao diện tự thêm a) b) c) d)). */
+export function stripStatementLabel(text: string): string {
+  if (typeof text !== "string") return text;
+  const m = /^\s*[a-dA-D]\s*[.)]\s+/.exec(text);
+  if (!m) return text;
+  const rest = text.slice(m[0].length);
+  return rest.trim() ? rest : text;
+}

@@ -49,6 +49,12 @@ export function splitTikzSegments(text: string): TikzSegment[] {
 /** Tách tiếp môi trường tikzpicture viết trần trong một đoạn chữ thường. */
 function pushBareEnvSegments(out: TikzSegment[], chunk: string): void {
   if (!chunk) return;
+  // AI đôi khi bọc cả môi trường trong $...$ / $$...$$ — gỡ dấu $ bao
+  // ngoài để khối TikZ không bị đưa vào KaTeX (hiện mã thô).
+  chunk = chunk.replace(
+    /\$\$?\s*(\\begin\{tikzpicture\}[\s\S]*?\\end\{tikzpicture\})\s*\$\$?/g,
+    "$1"
+  );
   ENV_RE.lastIndex = 0;
   let last = 0;
   let m: RegExpExecArray | null;
@@ -750,12 +756,19 @@ export function tikzPlotToSvg(code: string): string | null {
 export function buildTikzJaxSrcDoc(code: string, figureId: string): string | null {
   if (/<\/script/i.test(code)) return null;
   const safeId = figureId.replace(/[^a-zA-Z0-9]/g, "");
+  // TikZJax chỉ bọc mã trong \begin{document}, KHÔNG tự thêm môi trường
+  // tikzpicture — mã trần kiểu "\draw ..." (AI hay trả vậy trong khối
+  // ```tikz) sẽ lỗi TeX và không ra hình. Tự bọc nếu thiếu môi trường.
+  let tikzCode = code.trim();
+  if (!/\\begin\{tikzpicture\}/.test(tikzCode)) {
+    tikzCode = `\\begin{tikzpicture}\n${tikzCode}\n\\end{tikzpicture}`;
+  }
   return `<!DOCTYPE html><html><head><meta charset="utf-8">` +
     `<link rel="stylesheet" type="text/css" href="https://tikzjax.com/v1/fonts.css">` +
     `<style>body{margin:0;padding:8px;font-family:sans-serif}svg{max-width:100%;height:auto;display:block;margin:0 auto}.loading{color:#6b7280;font-size:14px;text-align:center;padding:24px 0}</style>` +
     `</head><body>` +
     `<div id="loading" class="loading">Đang vẽ hình…</div>` +
-    `<script type="text/tikz">\n${code}\n</script>` +
+    `<script type="text/tikz">\n${tikzCode}\n</script>` +
     `<script src="https://tikzjax.com/v1/tikzjax.js"></script>` +
     `<script>(function(){var id="${safeId}";var start=Date.now();` +
     `function done(){var svg=document.querySelector('svg');if(!svg)return false;` +
@@ -765,4 +778,407 @@ export function buildTikzJaxSrcDoc(code: string, figureId: string): string | nul
     `var t=setInterval(function(){if(done()){clearInterval(t);return;}` +
     `if(Date.now()-start>25000){clearInterval(t);parent.postMessage({type:'tikzjax',id:id,status:'failed'},'*');}},500);})();</script>` +
     `</body></html>`;
+}
+
+// ---------------------------------------------------------------------------
+// Tầng vẽ đơn giản (offline): bảng biến thiên / bảng xét dấu và hình học
+// cơ bản viết bằng \draw rectangle, \draw --, \draw[->], \node at,
+// \fill circle. Vẽ trực tiếp thành SVG — không cần TikZJax (tải ~11 MB
+// lần đầu, có thể bị mạng trường chặn). Mã có lệnh ngoài tập này thì
+// trả null để tầng TikZJax xử lý tiếp.
+// ---------------------------------------------------------------------------
+
+interface SimpleNode {
+  x: number;
+  y: number;
+  text: string;
+  pos?: "above" | "below" | "left" | "right";
+}
+interface SimpleLine {
+  pts: [number, number][];
+  arrowStart: boolean;
+  arrowEnd: boolean;
+  thick: boolean;
+  dashed: boolean;
+}
+interface SimpleRect {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  thick: boolean;
+}
+interface SimpleCircle {
+  x: number;
+  y: number;
+  r: number;
+  fill: boolean;
+}
+interface SimpleFigure {
+  nodes: SimpleNode[];
+  lines: SimpleLine[];
+  rects: SimpleRect[];
+  circles: SimpleCircle[];
+}
+
+const COORD_RE = /\(\s*(-?[\d.]+)\s*[,;]\s*(-?[\d.]+)\s*\)/g;
+
+/** Chuyển nhãn node TikZ ($...$ đơn giản) thành chữ Unicode hiển thị được.
+ *  Trả null nếu nhãn chứa công thức phức tạp (\frac, \sqrt, vectơ...). */
+function nodeTextToPlain(raw: string): string | null {
+  let s = raw.trim();
+  if (/\\(frac|dfrac|sqrt|vec|overrightarrow|sum|int|lim|begin|end)\b/.test(s)) {
+    return null;
+  }
+  s = s.replace(/\$/g, "");
+  const greek: Record<string, string> = {
+    alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε",
+    theta: "θ", lambda: "λ", mu: "μ", pi: "π", sigma: "σ", phi: "φ",
+    omega: "ω", infty: "∞", pm: "±", mp: "∓", leq: "≤", geq: "≥",
+    neq: "≠", approx: "≈", cdot: "·", times: "×", div: "÷",
+    rightarrow: "→", leftarrow: "←", Rightarrow: "⇒", in: "∈",
+    subset: "⊂", cup: "∪", cap: "∩", emptyset: "∅", perp: "⊥",
+    parallel: "∥", angle: "∠", triangle: "△", degree: "°",
+  };
+  s = s.replace(/\\([a-zA-Z]+)/g, (m, name: string) =>
+    name in greek ? greek[name] : m
+  );
+  if (/\\[a-zA-Z]/.test(s)) return null;
+  // Mũ/chỉ số đơn giản: x^2 -> x², x_1 -> x₁, x^{10} -> x¹⁰.
+  const sup: Record<string, string> = {
+    "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴",
+    "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹",
+    "+": "⁺", "-": "⁻", n: "ⁿ", x: "ˣ",
+  };
+  const sub: Record<string, string> = {
+    "0": "₀", "1": "₁", "2": "₂", "3": "₃", "4": "₄",
+    "5": "₅", "6": "₆", "7": "₇", "8": "₈", "9": "₉",
+    "+": "₊", "-": "₋",
+  };
+  let ok = true;
+  s = s.replace(/\^\{([^}]*)\}|\^(.)/g, (_m, braced: string, single: string) => {
+    const body = braced ?? single ?? "";
+    const mapped = [...body].map((c) => sup[c]).join("");
+    if (mapped.length !== body.length) ok = false;
+    return mapped;
+  });
+  s = s.replace(/_\{([^}]*)\}|_(.)/g, (_m, braced: string, single: string) => {
+    const body = braced ?? single ?? "";
+    const mapped = [...body].map((c) => sub[c]).join("");
+    if (mapped.length !== body.length) ok = false;
+    return mapped;
+  });
+  if (!ok) return null;
+  s = s.replace(/\{|\}/g, "").replace(/\s+/g, " ").trim();
+  return s;
+}
+
+/** Tách thân TikZ thành các lệnh kết thúc bằng ';' ở độ sâu ngoặc 0. */
+function splitStatements(body: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let cur = "";
+  for (const ch of body) {
+    if (ch === "{") depth++;
+    else if (ch === "}") depth = Math.max(0, depth - 1);
+    if (ch === ";" && depth === 0) {
+      out.push(cur);
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.trim()) out.push(cur);
+  return out;
+}
+
+function parseCoords(s: string): [number, number][] {
+  const pts: [number, number][] = [];
+  COORD_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = COORD_RE.exec(s)) !== null) {
+    pts.push([Number(m[1]), Number(m[2])]);
+  }
+  return pts;
+}
+
+/**
+ * Phân tích mã TikZ thuộc tập lệnh đơn giản (bảng biến thiên, hình học
+ * cơ bản). Trả null nếu mã chứa lệnh ngoài tập này (plot, axis, arc,
+ * foreach...) — khi đó tầng TikZJax sẽ xử lý.
+ */
+export function parseSimpleTikz(code: string): SimpleFigure | null {
+  const body = stripTikzWrapper(stripComments(code));
+  if (/\\(begin|plot|addplot|foreach|path|clip|shade|pattern)\b/.test(body)) {
+    return null;
+  }
+  const fig: SimpleFigure = { nodes: [], lines: [], rects: [], circles: [] };
+  for (const rawStmt of splitStatements(body)) {
+    const stmt = rawStmt.trim();
+    if (!stmt) continue;
+    // \node[opts] (tên) at (x,y) {nhãn}  |  \node at (x,y) {nhãn}
+    let m = /^\\node\s*(?:\[([^\]]*)\])?\s*(?:\([^)]*\)\s*)?at\s*\(\s*(-?[\d.]+)\s*[,;]\s*(-?[\d.]+)\s*\)\s*(?:\[([^\]]*)\])?\s*\{([\s\S]*)\}$/.exec(stmt);
+    if (m) {
+      const text = nodeTextToPlain(m[5]);
+      if (text === null) return null;
+      fig.nodes.push({
+        x: Number(m[2]),
+        y: Number(m[3]),
+        text,
+        pos: posFromOpts(m[1] ?? m[4]),
+      });
+      continue;
+    }
+    // \draw[opts] ... / \fill[opts] ...
+    m = /^\\(draw|fill|filldraw)\s*(?:\[([^\]]*)\])?\s*([\s\S]*)$/.exec(stmt);
+    if (!m) return null;
+    const cmd = m[1];
+    const opts = m[2] ?? "";
+    const rest = m[3].trim();
+    const thick = /\bthick\b|\bvery thick\b|\bultra thick\b/.test(opts);
+    const dashed = /\bdashed\b|\bdotted\b/.test(opts);
+    const arrowEnd = /->|<->/.test(opts);
+    const arrowStart = /<-|<->/.test(opts);
+
+    const rectM = /^\(\s*(-?[\d.]+)\s*[,;]\s*(-?[\d.]+)\s*\)\s*rectangle\s*\(\s*(-?[\d.]+)\s*[,;]\s*(-?[\d.]+)\s*\)$/.exec(rest);
+    if (rectM && cmd === "draw") {
+      fig.rects.push({
+        x1: Number(rectM[1]), y1: Number(rectM[2]),
+        x2: Number(rectM[3]), y2: Number(rectM[4]),
+        thick,
+      });
+      continue;
+    }
+    const circleM = /^\(\s*(-?[\d.]+)\s*[,;]\s*(-?[\d.]+)\s*\)\s*circle\s*(?:\(\s*(-?[\d.]+)(?:pt|mm|cm)?\s*\)|\[\s*radius\s*=\s*(-?[\d.]+)(?:pt|mm|cm)?\s*\])\s*(?:node\s*(?:\[[^\]]*\])?\s*\{[\s\S]*\})?$/.exec(rest);
+    if (circleM) {
+      let r = Number(circleM[3] ?? circleM[4] ?? 0.08);
+      // Bán kính ghi dạng pt (vd circle (2pt)) -> đổi sang đơn vị tọa độ.
+      if (/pt\s*\)/.test(rest) || /pt\s*\]/.test(rest)) r = r / 28;
+      if (!(r > 0)) r = 0.08;
+      fig.circles.push({
+        x: Number(circleM[1]), y: Number(circleM[2]), r,
+        fill: cmd !== "draw",
+      });
+      continue;
+    }
+    // Đường gấp khúc: (x,y) -- (x,y) [-- (x,y) ...] [node...] / cycle
+    if (/^\(\s*-?[\d.]+\s*[,;]\s*-?[\d.]+\s*\)\s*--/.test(rest)) {
+      const pts = parseCoords(rest);
+      if (pts.length < 2) return null;
+      // Sau tọa độ cuối chỉ cho phép "cycle" hoặc node nhãn đơn giản.
+      const tail = rest.slice(rest.lastIndexOf(")") + 1).trim();
+      if (tail && tail !== "cycle" && !/^node\s*(?:\[[^\]]*\])?\s*\{[\s\S]*\}$/.test(tail)) {
+        return null;
+      }
+      if (tail === "cycle") pts.push(pts[0]);
+      fig.lines.push({ pts, arrowStart, arrowEnd, thick, dashed });
+      continue;
+    }
+    return null;
+  }
+  const total =
+    fig.nodes.length + fig.lines.length + fig.rects.length + fig.circles.length;
+  return total > 0 ? fig : null;
+}
+
+/**
+ * Vẽ hình TikZ đơn giản (bảng biến thiên, hình học cơ bản) thành SVG,
+ * hoặc null nếu mã ngoài tập lệnh đơn giản (khi đó dùng TikZJax).
+ */
+export function tikzSimpleToSvg(code: string): string | null {
+  const fig = parseSimpleTikz(code);
+  if (!fig) return null;
+
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const n of fig.nodes) { xs.push(n.x); ys.push(n.y); }
+  for (const l of fig.lines) for (const [x, y] of l.pts) { xs.push(x); ys.push(y); }
+  for (const r of fig.rects) { xs.push(r.x1, r.x2); ys.push(r.y1, r.y2); }
+  for (const c of fig.circles) { xs.push(c.x - c.r, c.x + c.r); ys.push(c.y - c.r, c.y + c.r); }
+  if (xs.length === 0) return null;
+  let xmin = Math.min(...xs);
+  let xmax = Math.max(...xs);
+  let ymin = Math.min(...ys);
+  let ymax = Math.max(...ys);
+  if (xmax - xmin < 0.5) { xmin -= 0.5; xmax += 0.5; }
+  if (ymax - ymin < 0.5) { ymin -= 0.5; ymax += 0.5; }
+  const PAD = 0.45;
+  xmin -= PAD; xmax += PAD; ymin -= PAD; ymax += PAD;
+  const unitW = xmax - xmin;
+  const unitH = ymax - ymin;
+  // ~56px cho 1 đơn vị TikZ, nhưng không vượt 660px chiều ngang.
+  const scale = Math.min(56, 660 / unitW);
+  const W = Math.round(unitW * scale);
+  const H = Math.round(unitH * scale);
+  const X = (x: number) => (x - xmin) * scale;
+  const Y = (y: number) => (ymax - y) * scale;
+
+  const parts: string[] = [];
+  parts.push(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Hình vẽ">`
+  );
+  parts.push(
+    `<defs><marker id="sarr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f2937"/></marker></defs>`
+  );
+  parts.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="#ffffff"/>`);
+  for (const r of fig.rects) {
+    const x = X(Math.min(r.x1, r.x2));
+    const y = Y(Math.max(r.y1, r.y2));
+    const w = Math.abs(r.x2 - r.x1) * scale;
+    const h = Math.abs(r.y2 - r.y1) * scale;
+    parts.push(
+      `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" fill="none" stroke="#1f2937" stroke-width="${r.thick ? 2.2 : 1.4}"/>`
+    );
+  }
+  for (const l of fig.lines) {
+    const d = l.pts
+      .map(([x, y], i) => `${i === 0 ? "M" : "L"}${X(x).toFixed(1)},${Y(y).toFixed(1)}`)
+      .join(" ");
+    parts.push(
+      `<path d="${d}" fill="none" stroke="#1f2937" stroke-width="${l.thick ? 2.2 : 1.5}" stroke-linejoin="round" stroke-linecap="round"` +
+        (l.dashed ? ` stroke-dasharray="6 4"` : "") +
+        (l.arrowEnd ? ` marker-end="url(#sarr)"` : "") +
+        (l.arrowStart ? ` marker-start="url(#sarr)"` : "") +
+        `/>`
+    );
+  }
+  for (const c of fig.circles) {
+    parts.push(
+      `<circle cx="${X(c.x).toFixed(1)}" cy="${Y(c.y).toFixed(1)}" r="${Math.max(2.5, c.r * scale).toFixed(1)}" ` +
+        (c.fill
+          ? `fill="#1f2937"/>`
+          : `fill="none" stroke="#1f2937" stroke-width="1.5"/>`)
+    );
+  }
+  for (const n of fig.nodes) {
+    if (!n.text) continue;
+    let tx = X(n.x);
+    let ty = Y(n.y);
+    let anchor = "middle";
+    if (n.pos === "above") ty -= 12;
+    else if (n.pos === "below") ty += 14;
+    else if (n.pos === "left") { tx -= 8; anchor = "end"; }
+    else if (n.pos === "right") { tx += 8; anchor = "start"; }
+    parts.push(
+      `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" font-size="16" fill="#111827" text-anchor="${anchor}" dominant-baseline="central">${escapeXml(n.text)}</text>`
+    );
+  }
+  parts.push("</svg>");
+  return parts.join("");
+}
+
+/**
+ * Đọc bảng biến thiên / bảng xét dấu dạng rectangle + node thành lưới
+ * ô (dùng cho xuất Word: bảng thật sửa được). Mũi tên \draw[->] trong
+ * hàng f(x) thành ký tự ↗ / ↘ ở ô tương ứng. Nội dung ô giữ nguyên
+ * dạng gốc (kèm $...$) để phía Word chuyển thành Equation.
+ * Trả null nếu mã không phải bảng (không có rectangle / ít node).
+ */
+export function parseTikzTable(code: string): { rows: string[][] } | null {
+  const body = stripTikzWrapper(stripComments(code));
+  if (!/rectangle/.test(body) || /\\(plot|addplot|begin)\b/.test(body)) {
+    return null;
+  }
+  interface RawNode { x: number; y: number; text: string }
+  const nodes: RawNode[] = [];
+  const arrows: { x1: number; y1: number; x2: number; y2: number }[] = [];
+  const rowBounds: number[] = [];
+  for (const rawStmt of splitStatements(body)) {
+    const stmt = rawStmt.trim();
+    if (!stmt) continue;
+    let m = /^\\node\s*(?:\[[^\]]*\])?\s*(?:\([^)]*\)\s*)?at\s*\(\s*(-?[\d.]+)\s*[,;]\s*(-?[\d.]+)\s*\)\s*(?:\[[^\]]*\])?\s*\{([\s\S]*)\}$/.exec(stmt);
+    if (m) {
+      nodes.push({ x: Number(m[1]), y: Number(m[2]), text: m[3].trim() });
+      continue;
+    }
+    m = /^\\draw\s*(?:\[([^\]]*)\])?\s*\(\s*(-?[\d.]+)\s*[,;]\s*(-?[\d.]+)\s*\)\s*--\s*\(\s*(-?[\d.]+)\s*[,;]\s*(-?[\d.]+)\s*\)$/.exec(stmt);
+    if (m && /->|<->/.test(m[1] ?? "")) {
+      arrows.push({
+        x1: Number(m[2]), y1: Number(m[3]),
+        x2: Number(m[4]), y2: Number(m[5]),
+      });
+      continue;
+    }
+    // Lệnh kẻ bảng: ghi lại các đường ngang (mép trên/dưới rectangle,
+    // đường kẻ ngang dài) làm ranh giới hàng — hàng f(x) so le cao/thấp
+    // vẫn nằm gọn trong một dải. Đường dọc bỏ qua; lệnh lạ khác thì
+    // không coi là bảng.
+    m = /^\\draw\s*(?:\[[^\]]*\])?\s*\(\s*(-?[\d.]+)\s*[,;]\s*(-?[\d.]+)\s*\)\s*rectangle\s*\(\s*(-?[\d.]+)\s*[,;]\s*(-?[\d.]+)\s*\)$/.exec(stmt);
+    if (m) {
+      rowBounds.push(Number(m[2]), Number(m[4]));
+      continue;
+    }
+    m = /^\\draw\s*(?:\[([^\]]*)\])?\s*\(\s*(-?[\d.]+)\s*[,;]\s*(-?[\d.]+)\s*\)\s*--\s*\(\s*(-?[\d.]+)\s*[,;]\s*(-?[\d.]+)\s*\)$/.exec(stmt);
+    if (m) {
+      const [x1, y1, x2, y2] = [Number(m[2]), Number(m[3]), Number(m[4]), Number(m[5])];
+      if (Math.abs(y2 - y1) < 0.01 && Math.abs(x2 - x1) >= 2) {
+        rowBounds.push(y1);
+      }
+      continue;
+    }
+    return null;
+  }
+  if (nodes.length < 4) return null;
+
+  // Gom hàng theo y (trên xuống), cột theo x (trái sang). Hàng f(x)
+  // thường so le cao/thấp nên dung sai gom hàng phải đủ lớn.
+  const cluster = (values: number[], tol: number): number[] => {
+    const sorted = [...new Set(values)].sort((a, b) => a - b);
+    const centers: number[] = [];
+    for (const v of sorted) {
+      const last = centers[centers.length - 1];
+      if (last === undefined || v - last > tol) centers.push(v);
+      else centers[centers.length - 1] = (last + v) / 2;
+    }
+    return centers;
+  };
+  const colCenters = cluster(nodes.map((n) => n.x), 0.45);
+  // Hàng theo dải giữa các đường kẻ ngang (trên xuống); không đủ đường
+  // kẻ thì gom theo y với dung sai lớn.
+  const bounds = [...new Set(rowBounds.map((y) => Math.round(y * 100) / 100))]
+    .sort((a, b) => b - a);
+  const bands: { top: number; bottom: number }[] = [];
+  for (let i = 0; i + 1 < bounds.length; i++) {
+    if (bounds[i] - bounds[i + 1] > 0.05) {
+      bands.push({ top: bounds[i], bottom: bounds[i + 1] });
+    }
+  }
+  const rowCenters =
+    bands.length >= 2
+      ? bands.map((b) => (b.top + b.bottom) / 2)
+      : cluster(nodes.map((n) => n.y), 0.6).sort((a, b) => b - a);
+  if (colCenters.length < 2 || rowCenters.length < 2) return null;
+  const nearest = (centers: number[], v: number) =>
+    centers.reduce(
+      (best, c, i) => (Math.abs(c - v) < Math.abs(centers[best] - v) ? i : best),
+      0
+    );
+  const rowOf = (y: number): number => {
+    if (bands.length >= 2) {
+      const idx = bands.findIndex(
+        (b) => y <= b.top + 0.01 && y >= b.bottom - 0.01
+      );
+      if (idx >= 0) return idx;
+    }
+    return nearest(rowCenters, y);
+  };
+  const rows: string[][] = rowCenters.map(() =>
+    Array.from({ length: colCenters.length }, () => "")
+  );
+  for (const n of nodes) {
+    const r = rowOf(n.y);
+    const c = nearest(colCenters, n.x);
+    rows[r][c] = rows[r][c] ? `${rows[r][c]} ${n.text}` : n.text;
+  }
+  for (const a of arrows) {
+    const r = rowOf((a.y1 + a.y2) / 2);
+    const c = nearest(colCenters, (a.x1 + a.x2) / 2);
+    if (!rows[r][c]) {
+      rows[r][c] = a.y2 > a.y1 + 0.05 ? "↗" : a.y2 < a.y1 - 0.05 ? "↘" : "→";
+    }
+  }
+  // Bảng thật phải có nhãn hàng ở cột đầu cho đa số hàng.
+  const labeled = rows.filter((r) => r[0].trim()).length;
+  if (labeled < Math.ceil(rows.length / 2)) return null;
+  return { rows };
 }

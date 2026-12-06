@@ -2,6 +2,13 @@
 //
 // CÔNG THỨC TOÁN — Equation thật của Word (OMML):
 // Mọi đoạn $...$ / $$...$$ trong câu hỏi, đáp án, ý đúng/sai, lời giải
+// HÌNH VẼ — khối mã TikZ trong câu hỏi KHÔNG được đổ mã thô vào file
+// Word (lỗi thực tế: bảng biến thiên hiện nguyên mã \begin{tikzpicture}):
+// bảng biến thiên/xét dấu thành bảng Word thật, đồ thị/hình đơn giản
+// thành ảnh PNG vẽ từ SVG (sharp), hình phức tạp còn lại thành dòng
+// ghi chú "[Hình vẽ — xem hình trong bản đề trên web]".
+//
+// Mọi đoạn $...$ / $$...$$ trong câu hỏi, đáp án, ý đúng/sai, lời giải
 // được chuyển thành công thức Equation thật (<m:oMath>) bằng
 // `latexToMath` của docx 9.x (xem lib/latex-to-omml.ts): phân số, căn,
 // lũy thừa, tích phân, tổng, giới hạn, sin/cos/log, ma trận, \mathbb,
@@ -11,15 +18,33 @@
 
 import {
   AlignmentType,
+  BorderStyle,
   Document,
   HeadingLevel,
+  ImageRun,
+  LineRuleType,
   Packer,
   PageBreak,
   Paragraph,
+  Table,
+  TableCell,
+  TableRow,
   TextRun,
+  WidthType,
 } from "docx";
 import type { ExamParts } from "./exam-types";
+import {
+  stripOptionLabel,
+  stripQuestionPrefix,
+  stripStatementLabel,
+} from "./exam-types";
 import { richChildren } from "./latex-to-omml";
+import {
+  parseTikzTable,
+  splitTikzSegments,
+  tikzPlotToSvg,
+  tikzSimpleToSvg,
+} from "./tikz-plot";
 
 export interface WordExportExam {
   title: string;
@@ -77,6 +102,111 @@ function blankLine(): Paragraph {
   return new Paragraph({ children: [run(" ")], spacing: { after: 60 } });
 }
 
+type Block = Paragraph | Table;
+
+/** Bảng biến thiên/xét dấu -> bảng Word thật (sửa được, có kẻ khung). */
+function tikzTableBlock(code: string): Table | null {
+  const parsed = parseTikzTable(code);
+  if (!parsed) return null;
+  const border = { style: BorderStyle.SINGLE, size: 6, color: "404040" };
+  return new Table({
+    width: { size: 100, type: WidthType.PERCENTAGE },
+    borders: {
+      top: border,
+      bottom: border,
+      left: border,
+      right: border,
+      insideHorizontal: border,
+      insideVertical: border,
+    },
+    rows: parsed.rows.map(
+      (row) =>
+        new TableRow({
+          children: row.map(
+            (cell) =>
+              new TableCell({
+                children: [
+                  new Paragraph({
+                    children: richChildren(cell),
+                    alignment: AlignmentType.CENTER,
+                    spacing: { after: 40, before: 40 },
+                  }),
+                ],
+              })
+          ),
+        })
+    ),
+  });
+}
+
+/** SVG (đồ thị/hình đơn giản) -> ảnh PNG nhúng trong Word bằng sharp.
+ *  Sharp lỗi/thiếu thì trả null để phía gọi dùng ghi chú thay thế. */
+async function svgImageBlock(svg: string): Promise<Paragraph | null> {
+  try {
+    const { default: sharp } = await import("sharp");
+    const png = await sharp(Buffer.from(svg), { density: 200 })
+      .png()
+      .toBuffer();
+    const wm = /width="(\d+)"/.exec(svg);
+    const hm = /height="(\d+)"/.exec(svg);
+    const w = wm ? Number(wm[1]) : 600;
+    const h = hm ? Number(hm[1]) : 380;
+    const width = Math.min(540, Math.max(240, w));
+    const height = Math.round((width * h) / Math.max(1, w));
+    return new Paragraph({
+      children: [
+        new ImageRun({
+          type: "png",
+          data: png,
+          transformation: { width, height },
+        }),
+      ],
+      alignment: AlignmentType.CENTER,
+      spacing: { after: 120, before: 60 },
+    });
+  } catch {
+    return null;
+  }
+}
+
+/** Một khối mã TikZ -> khối hiển thị trong Word (bảng / ảnh / ghi chú).
+ *  Không bao giờ đổ mã TikZ thô vào file Word. */
+async function tikzBlock(code: string): Promise<Block> {
+  const table = tikzTableBlock(code);
+  if (table) return table;
+  const svg = tikzPlotToSvg(code) ?? tikzSimpleToSvg(code);
+  if (svg) {
+    const img = await svgImageBlock(svg);
+    if (img) return img;
+  }
+  return para("[Hình vẽ — xem hình trong bản đề trên web]", {
+    italic: true,
+    alignment: AlignmentType.CENTER,
+  });
+}
+
+/**
+ * Văn bản câu hỏi/đáp án (có thể chứa khối TikZ) -> danh sách khối Word:
+ * đoạn chữ thành Paragraph (công thức $...$ thành Equation thật), khối
+ * TikZ thành bảng/ảnh/ghi chú. Đây là đường duy nhất nội dung câu hỏi
+ * đi vào file Word, để mã TikZ không bao giờ lọt ra dạng text thô.
+ */
+async function contentBlocks(
+  text: string,
+  opts?: { bold?: boolean; italic?: boolean; after?: number }
+): Promise<Block[]> {
+  const out: Block[] = [];
+  for (const seg of splitTikzSegments(text ?? "")) {
+    if (seg.kind === "tikz") {
+      out.push(await tikzBlock(seg.value));
+    } else if (seg.value.trim()) {
+      out.push(para(seg.value.trim(), opts));
+    }
+  }
+  if (out.length === 0) out.push(para("", opts));
+  return out;
+}
+
 function partTitle(n: number, title: string): Paragraph {
   const roman = ["I", "II", "III", "IV"][n] ?? String(n + 1);
   return new Paragraph({
@@ -98,8 +228,8 @@ function totalPoints(parts: ExamParts): number {
 }
 
 /** Đánh số câu liên tục qua cả 4 phần, bắt đầu từ 1. */
-function buildQuestionParagraphs(parts: ExamParts): Paragraph[] {
-  const out: Paragraph[] = [];
+async function buildQuestionParagraphs(parts: ExamParts): Promise<Block[]> {
+  const out: Block[] = [];
   let n = 0;
 
   if (parts.mcq.length > 0) {
@@ -107,11 +237,19 @@ function buildQuestionParagraphs(parts: ExamParts): Paragraph[] {
     for (const q of parts.mcq) {
       n++;
       out.push(
-        para(`Câu ${n}. ${q.question} (${q.points ?? 0} điểm)`, { after: 60 })
+        ...(await contentBlocks(
+          `Câu ${n}. ${stripQuestionPrefix(q.question)} (${q.points ?? 0} điểm)`,
+          { after: 60 }
+        ))
       );
-      (q.options ?? []).forEach((opt, i) => {
-        out.push(para(`${LETTERS[i] ?? String(i + 1)}. ${opt}`, { after: 40 }));
-      });
+      for (let i = 0; i < (q.options ?? []).length; i++) {
+        out.push(
+          ...(await contentBlocks(
+            `${LETTERS[i] ?? String(i + 1)}. ${stripOptionLabel(q.options[i])}`,
+            { after: 40 }
+          ))
+        );
+      }
       out.push(blankLine());
     }
   }
@@ -123,13 +261,19 @@ function buildQuestionParagraphs(parts: ExamParts): Paragraph[] {
     for (const q of parts.tf) {
       n++;
       out.push(
-        para(`Câu ${n}. ${q.question} (${q.pointsPerStatement ?? 0.25} điểm/ý)`, {
-          after: 60,
-        })
+        ...(await contentBlocks(
+          `Câu ${n}. ${stripQuestionPrefix(q.question)} (${q.pointsPerStatement ?? 0.25} điểm/ý)`,
+          { after: 60 }
+        ))
       );
-      (q.statements ?? []).forEach((st, i) => {
-        out.push(para(`${TF_LETTERS[i] ?? String(i + 1)}) ${st.text}`, { after: 40 }));
-      });
+      for (let i = 0; i < (q.statements ?? []).length; i++) {
+        out.push(
+          ...(await contentBlocks(
+            `${TF_LETTERS[i] ?? String(i + 1)}) ${stripStatementLabel(q.statements[i].text)}`,
+            { after: 40 }
+          ))
+        );
+      }
       out.push(blankLine());
     }
   }
@@ -139,7 +283,10 @@ function buildQuestionParagraphs(parts: ExamParts): Paragraph[] {
     for (const q of parts.short) {
       n++;
       out.push(
-        para(`Câu ${n}. ${q.question} (${q.points ?? 0} điểm)`, { after: 60 })
+        ...(await contentBlocks(
+          `Câu ${n}. ${stripQuestionPrefix(q.question)} (${q.points ?? 0} điểm)`,
+          { after: 60 }
+        ))
       );
       out.push(para("Đáp số: ........................................................", { after: 60 }));
       out.push(blankLine());
@@ -151,7 +298,10 @@ function buildQuestionParagraphs(parts: ExamParts): Paragraph[] {
     for (const q of parts.essay) {
       n++;
       out.push(
-        para(`Câu ${n}. ${q.question} (${q.points ?? 0} điểm)`, { after: 60 })
+        ...(await contentBlocks(
+          `Câu ${n}. ${stripQuestionPrefix(q.question)} (${q.points ?? 0} điểm)`,
+          { after: 60 }
+        ))
       );
       // Dòng trống để học sinh làm bài.
       out.push(blankLine());
@@ -164,8 +314,8 @@ function buildQuestionParagraphs(parts: ExamParts): Paragraph[] {
   return out;
 }
 
-function buildAnswerParagraphs(parts: ExamParts): Paragraph[] {
-  const out: Paragraph[] = [];
+async function buildAnswerParagraphs(parts: ExamParts): Promise<Block[]> {
+  const out: Block[] = [];
   let n = 0;
 
   if (parts.mcq.length > 0) {
@@ -173,8 +323,8 @@ function buildAnswerParagraphs(parts: ExamParts): Paragraph[] {
     for (const q of parts.mcq) {
       n++;
       const letter = LETTERS[q.answer] ?? "?";
-      const content = q.options?.[q.answer] ?? "";
-      out.push(para(`Câu ${n}: ${letter} — ${content}`, { after: 60 }));
+      const content = stripOptionLabel(q.options?.[q.answer] ?? "");
+      out.push(...(await contentBlocks(`Câu ${n}: ${letter} — ${content}`, { after: 60 })));
     }
   }
 
@@ -193,7 +343,7 @@ function buildAnswerParagraphs(parts: ExamParts): Paragraph[] {
     out.push(partTitle(2, "Trả lời ngắn"));
     for (const q of parts.short) {
       n++;
-      out.push(para(`Câu ${n}: ${q.answer}`, { after: 60 }));
+      out.push(...(await contentBlocks(`Câu ${n}: ${q.answer}`, { after: 60 })));
     }
   }
 
@@ -202,9 +352,10 @@ function buildAnswerParagraphs(parts: ExamParts): Paragraph[] {
     for (const q of parts.essay) {
       n++;
       out.push(
-        para(`Câu ${n}: ${q.rubric ? q.rubric : `(${q.points ?? 0} điểm — chấm theo thang điểm của giáo viên.)`}`, {
-          after: 60,
-        })
+        ...(await contentBlocks(
+          `Câu ${n}: ${q.rubric ? q.rubric : `(${q.points ?? 0} điểm — chấm theo thang điểm của giáo viên.)`}`,
+          { after: 60 }
+        ))
       );
     }
   }
@@ -222,7 +373,7 @@ function buildAnswerParagraphs(parts: ExamParts): Paragraph[] {
 export async function buildExamDocx(exam: WordExportExam): Promise<Buffer> {
   const parts = exam.parts;
   const includeSolutions = exam.includeSolutions ?? true;
-  const children: Paragraph[] = [];
+  const children: Block[] = [];
 
   if (exam.schoolHeader?.trim()) {
     children.push(
@@ -261,7 +412,7 @@ export async function buildExamDocx(exam: WordExportExam): Promise<Buffer> {
     })
   );
 
-  children.push(...buildQuestionParagraphs(parts));
+  children.push(...(await buildQuestionParagraphs(parts)));
 
   // Trang đáp án riêng ở cuối.
   if (includeSolutions) {
@@ -274,7 +425,7 @@ export async function buildExamDocx(exam: WordExportExam): Promise<Buffer> {
         spacing: { after: 240 },
       })
     );
-    children.push(...buildAnswerParagraphs(parts));
+    children.push(...(await buildAnswerParagraphs(parts)));
   }
 
   children.push(blankLine());
@@ -287,7 +438,9 @@ export async function buildExamDocx(exam: WordExportExam): Promise<Buffer> {
       default: {
         document: {
           run: { font: FONT, size: SIZE },
-          paragraph: { spacing: { line: 276 } },
+          // lineRule AUTO bắt buộc: thiếu nó, LibreOffice hiểu giãn
+          // dòng là cố định và cắt cụt ảnh hình vẽ nhúng trong đoạn.
+          paragraph: { spacing: { line: 276, lineRule: LineRuleType.AUTO } },
         },
         heading1: {
           run: { font: FONT, size: 32, bold: true },

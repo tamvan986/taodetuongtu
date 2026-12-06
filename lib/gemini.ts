@@ -22,6 +22,14 @@ export interface CallGeminiOptions {
   images?: GeminiImageInput[];
   /** Model Gemini dùng cho lần gọi này; mặc định GEMINI_MODEL. */
   model?: string;
+  /**
+   * true -> yêu cầu Gemini trả JSON thuần (responseMimeType
+   * "application/json"): bộ giải mã của Google tự escape đúng mọi dấu
+   * gạch chéo ngược trong LaTeX/TikZ, tránh lỗi "không phải JSON hợp lệ"
+   * khi đề chứa nhiều công thức. Chỉ bật cho sinh đề/tinh chỉnh (kết quả
+   * là JSON); bóc tách đề gốc trả văn bản thường nên không bật.
+   */
+  jsonMode?: boolean;
 }
 
 export interface RoundRobinOptions {
@@ -32,6 +40,8 @@ export interface RoundRobinOptions {
   prompt: string;
   images?: GeminiImageInput[];
   model?: string;
+  /** Xem CallGeminiOptions.jsonMode. */
+  jsonMode?: boolean;
 }
 
 export interface RoundRobinResult {
@@ -59,6 +69,7 @@ export async function callGemini({
   prompt,
   images,
   model,
+  jsonMode,
 }: CallGeminiOptions): Promise<string> {
   const useModel = (model?.trim() || GEMINI_MODEL).trim();
   const parts: Record<string, unknown>[] = [{ text: prompt }];
@@ -79,7 +90,11 @@ export async function callGemini({
         },
         body: JSON.stringify({
           contents: [{ parts }],
-          generationConfig: { temperature: 0.4, maxOutputTokens: 16384 },
+          generationConfig: {
+            temperature: 0.4,
+            maxOutputTokens: 16384,
+            ...(jsonMode ? { responseMimeType: "application/json" } : {}),
+          },
         }),
       });
     } catch (err) {
@@ -166,6 +181,7 @@ export async function callGeminiRoundRobin({
   prompt,
   images,
   model,
+  jsonMode,
 }: RoundRobinOptions): Promise<RoundRobinResult> {
   const usable = (keys ?? []).filter((k) => typeof k === "string" && k.trim());
   if (usable.length === 0) {
@@ -185,6 +201,7 @@ export async function callGeminiRoundRobin({
         prompt,
         images,
         model,
+        jsonMode,
       });
       return { text, nextIndex: (idx + 1) % usable.length };
     } catch (err) {

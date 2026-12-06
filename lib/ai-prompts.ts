@@ -53,7 +53,7 @@ function tikzText(t: GenConfig["tikz"]): string {
   // bên dưới" rồi để trống. Lỗi thực tế: câu Đúng/Sai về hàm bậc ba nhắc
   // "có đồ thị như hình bên dưới" nhưng AI không kèm mã vẽ nào cả.
   const figureRule =
-    "QUY TẮC HÌNH VẼ — BẮT BUỘC: Bất cứ câu hỏi nào nhắc tới hình, đồ thị hay bảng (\"như hình bên dưới\", \"có đồ thị\", \"hình vẽ\", \"bảng biến thiên\", \"hình bên\", \"đồ thị (C)\") đều PHẢI kèm mã TikZ vẽ đúng hình đó, chèn ngay trong nội dung câu hỏi dưới dạng khối ```tikz ... ```. Chỉ dùng lệnh TikZ cơ bản: \\draw, \\node, \\fill; vẽ đồ thị hàm số bằng \\draw[domain=a:b, smooth] plot (\\x, {công thức}) và đánh dấu điểm đặc biệt bằng \\fill (x;y) circle. TUYỆT ĐỐI KHÔNG được viết câu nhắc tới hình mà không kèm mã TikZ. Nếu không vẽ được hình thì viết lại câu hỏi sao cho không cần hình (cho đủ dữ kiện bằng lời hoặc bằng số thay cho \"như hình vẽ\").";
+    "QUY TẮC HÌNH VẼ — BẮT BUỘC: Bất cứ câu hỏi nào nhắc tới hình, đồ thị hay bảng (\"như hình bên dưới\", \"có đồ thị\", \"hình vẽ\", \"bảng biến thiên\", \"hình bên\", \"đồ thị (C)\") đều PHẢI kèm mã TikZ vẽ đúng hình đó, chèn ngay trong nội dung câu hỏi dưới dạng khối ```tikz ... ``` (mã TikZ BẮT BUỘC nằm trong hàng rào ```tikz ... ```, TUYỆT ĐỐI KHÔNG viết trần \\begin{tikzpicture}...\\end{tikzpicture} ngoài hàng rào và không bọc khối TikZ trong dấu $). Chỉ dùng lệnh TikZ cơ bản: \\draw, \\node, \\fill; vẽ đồ thị hàm số bằng \\draw[domain=a:b, smooth] plot (\\x, {công thức}) và đánh dấu điểm đặc biệt bằng \\fill (x;y) circle. TUYỆT ĐỐI KHÔNG được viết câu nhắc tới hình mà không kèm mã TikZ. Nếu không vẽ được hình thì viết lại câu hỏi sao cho không cần hình (cho đủ dữ kiện bằng lời hoặc bằng số thay cho \"như hình vẽ\").";
   switch (t) {
     case "force":
       return "Mọi câu hỏi hình học đều phải kèm mã TikZ vẽ hình (chèn trực tiếp mã TikZ dạng text trong nội dung câu hỏi, ví dụ kèm khối ```tikz ... ```, để phía client render thành hình). " + figureRule;
@@ -74,6 +74,8 @@ function commonRules(config: GenConfig): string {
 - Câu hỏi bám sát chương trình phổ thông Việt Nam, ngôn ngữ chuẩn xác, không gây hiểu lầm.
 - Điểm mặc định: trắc nghiệm 0.25/câu, Đúng/Sai 0.25/ý, trả lời ngắn 0.5/câu, tự luận 1/câu (tự luận kèm rubric chấm).
 ${solutionRule}
+- Nội dung câu hỏi KHÔNG bắt đầu bằng "Câu 1.", "Câu 2."... và mỗi đáp án trắc nghiệm KHÔNG bắt đầu bằng nhãn "A.", "B.", "C.", "D." (hệ thống tự thêm nhãn) — chỉ viết nội dung thuần, ví dụ options: ["$x = 3$", "$x = 1$", "$y = 0$", "$y = 4$"].
+- JSON phải hợp lệ tuyệt đối: trong chuỗi JSON, mọi dấu gạch chéo ngược của LaTeX/TikZ phải escape gấp đôi (viết \\\\frac{a}{b}, \\\\begin{tikzpicture}, \\\\draw, \\\\node trong JSON), không xuống dòng thật bên trong chuỗi (dùng \\n), không dấu phẩy thừa cuối mảng/đối tượng.
 - Chỉ trả về JSON hợp lệ, không thêm giải thích ngoài JSON.`;
 }
 
@@ -189,7 +191,7 @@ Quy tắc:
 - Chép nguyên văn từng câu hỏi, giữ nguyên số thứ tự câu, giữ cấu trúc các phần (Phần I — Trắc nghiệm, Phần II — Đúng/Sai, Phần III — Trả lời ngắn, Phần IV — Tự luận) nếu ảnh có ghi.
 - Mọi công thức Toán viết dạng LaTeX trong $...$ (ví dụ $x^2+1$, $\\frac{a}{b}$).
 - Giữ nguyên các đáp án A/B/C/D của câu trắc nghiệm và các ý a)/b)/c)/d) của câu Đúng/Sai.
-- Quy tắc về HÌNH VẼ — BẮT BUỘC, không được bỏ sót hình: bạn ĐANG NHÌN THẤY các hình trong ảnh (đồ thị hàm số, bảng biến thiên, hình hình học, sơ đồ). Với MỖI hình, ngay tại chỗ câu hỏi nhắc tới hình đó, phải (1) mô tả hình bằng lời đủ dữ kiện để học sinh làm được bài mà không cần nhìn hình gốc (đồ thị đi qua các điểm nào, cực trị ở đâu; bảng biến thiên có những giá trị nào), và (2) chèn thêm khối mã TikZ vẽ lại đúng hình đó, dạng \`\`\`tikz ... \`\`\` (chỉ dùng lệnh TikZ cơ bản: \\draw, \\node, \\fill; vẽ đồ thị bằng \\draw[domain=a:b, smooth] plot (\\x, {công thức})). TUYỆT ĐỐI KHÔNG được để câu hỏi nhắc "như hình bên", "có đồ thị", "bảng biến thiên" mà không có mô tả và mã TikZ đi kèm; hình nào mờ không đọc được thì ghi rõ "[hình ... không đọc được]" tại đúng chỗ đó.
+- Quy tắc về HÌNH VẼ — BẮT BUỘC, không được bỏ sót hình: bạn ĐANG NHÌN THẤY các hình trong ảnh (đồ thị hàm số, bảng biến thiên, hình hình học, sơ đồ). Với MỖI hình, ngay tại chỗ câu hỏi nhắc tới hình đó, phải (1) mô tả hình bằng lời đủ dữ kiện để học sinh làm được bài mà không cần nhìn hình gốc (đồ thị đi qua các điểm nào, cực trị ở đâu; bảng biến thiên có những giá trị nào), và (2) chèn thêm khối mã TikZ vẽ lại đúng hình đó, dạng \`\`\`tikz ... \`\`\` (mã TikZ bắt buộc nằm trong hàng rào này, không viết trần \\begin{tikzpicture} ngoài hàng rào) (chỉ dùng lệnh TikZ cơ bản: \\draw, \\node, \\fill; vẽ đồ thị bằng \\draw[domain=a:b, smooth] plot (\\x, {công thức})). TUYỆT ĐỐI KHÔNG được để câu hỏi nhắc "như hình bên", "có đồ thị", "bảng biến thiên" mà không có mô tả và mã TikZ đi kèm; hình nào mờ không đọc được thì ghi rõ "[hình ... không đọc được]" tại đúng chỗ đó.
 - Bỏ qua phần hướng dẫn chung, tiêu đề trường/lớp, họ tên học sinh... chỉ chép câu hỏi và đáp án.
 - Chỉ trả về văn bản đề đã chép, không thêm giải thích, không thêm câu hỏi không có trong ảnh. Nếu chỗ nào trong ảnh mờ không đọc được thì ghi "[không đọc được]" tại đúng chỗ đó thay vì đoán.`;
 
@@ -231,7 +233,9 @@ export function buildRefinePrompt(
 Quy tắc:
 - Giữ nguyên số câu và cấu trúc các phần, trừ khi yêu cầu nói rõ thêm/bớt/đổi số câu.
 - Giữ nguyên những câu không liên quan đến yêu cầu; chỉ sửa những gì yêu cầu đề cập.
-- Giữ nguyên các khối mã TikZ trong câu hỏi (không xóa hình vẽ); câu hỏi nào nhắc tới hình thì phải có mã TikZ đi kèm.
+- Giữ nguyên các khối mã TikZ trong câu hỏi (không xóa hình vẽ, giữ nguyên hàng rào \`\`\`tikz ... \`\`\` bao quanh mã, không viết trần \\begin{tikzpicture} ngoài hàng rào); câu hỏi nào nhắc tới hình thì phải có mã TikZ đi kèm.
+- Nội dung câu hỏi không bắt đầu bằng "Câu 1."... và đáp án trắc nghiệm không bắt đầu bằng nhãn "A.", "B.", "C.", "D." (hệ thống tự thêm nhãn).
+- JSON phải hợp lệ tuyệt đối: dấu gạch chéo ngược trong LaTeX/TikZ escape gấp đôi trong chuỗi JSON (\\\\frac, \\\\begin{tikzpicture}), không xuống dòng thật bên trong chuỗi (dùng \\n), không dấu phẩy thừa.
 - Mọi công thức Toán viết dạng LaTeX trong $...$.
 - Đáp án đúng của trắc nghiệm phân bố đều giữa A, B, C, D.
 - Nếu câu nào đã có trường "solution" thì cập nhật lại cho khớp với nội dung mới; không bịa hướng dẫn giải cho câu không cần.
